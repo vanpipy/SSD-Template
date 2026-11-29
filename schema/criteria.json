@@ -551,7 +551,7 @@
     {
       "id": "PLAN-COVERAGE-S",
       "layer": "plan",
-      "title": "每个上游 PRD 场景 S-n 至少被一个 V-n 经 `**场景**:` 声明覆盖(跨文档求值)",
+      "title": "每个上游 PRD 场景 S-n 至少被一个 V-n 经 `**场景**:` 声明覆盖(跨文档求值);且每个 V-n 声明必须自带至少一条 `**场景**:` 行",
       "kind": "coverage_complete",
       "params": {
         "from_prefix": "S",
@@ -559,10 +559,11 @@
         "via_field": "场景",
         "scope": "repo",
         "from_layer": "prd",
-        "to_layer": "plan"
+        "to_layer": "plan",
+        "require_field": true
       },
       "blocking": true,
-      "source": "schema/plan.md:133"
+      "source": "schema/plan.md:137"
     },
     {
       "id": "PLAN-B-CONSTRAINTS",
@@ -641,6 +642,54 @@
       "params": {},
       "blocking": true,
       "source": "schema/plan.md:36"
+    },
+    {
+      "id": "PLAN-TASK-COLUMNS",
+      "layer": "plan",
+      "title": "变更索引表头必须是 6 列旧表或 8 列新表",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\|\\s*#\\s*\\|\\s*文件路径\\s*\\|\\s*类型\\s*\\|\\s*遵循决策\\s*\\|\\s*验证\\s*\\|(?:\\s*同提交组\\s*\\|\\s*依赖\\s*\\|)?\\s*状态\\s*\\|$"
+      },
+      "blocking": true,
+      "source": "schema/plan.md:29"
+    },
+    {
+      "id": "PLAN-TASK-STATE",
+      "layer": "plan",
+      "title": "变更索引表的「状态」列取值必须是任务状态 token 或其遗留写法",
+      "kind": "table_cell_enum",
+      "params": {
+        "header_regex": "^\\|\\s*#\\s*\\|\\s*文件路径\\s*\\|\\s*类型\\s*\\|\\s*遵循决策\\s*\\|\\s*验证\\s*\\|(?:\\s*同提交组\\s*\\|\\s*依赖\\s*\\|)?\\s*状态\\s*\\|$",
+        "column": "状态",
+        "values": [
+          "Todo",
+          "Doing",
+          "Done",
+          "Blocked",
+          "Dropped",
+          "⬜ 待实现",
+          "🔄 进行中",
+          "✅ 已完成",
+          "⛔ 阻塞",
+          "⏭️ 已放弃"
+        ]
+      },
+      "blocking": true,
+      "source": "schema/plan.md:29"
+    },
+    {
+      "id": "PLAN-TASK-VERIFY-ENTRY",
+      "layer": "plan",
+      "title": "变更索引表的「验证」列条目必须是 V-n / criteria:<id> / script:<id> / script:<id>@<标识>",
+      "kind": "table_cell_pattern",
+      "params": {
+        "header_regex": "^\\|\\s*#\\s*\\|\\s*文件路径\\s*\\|\\s*类型\\s*\\|\\s*遵循决策\\s*\\|\\s*验证\\s*\\|(?:\\s*同提交组\\s*\\|\\s*依赖\\s*\\|)?\\s*状态\\s*\\|$",
+        "column": "验证",
+        "pattern": "^(?:V-\\d+|criteria:[A-Z0-9-]+|script:[a-z][a-z0-9-]*(?:@[A-Za-z][A-Za-z0-9]*)?)(?:\\s*(?:/|,|、)\\s*(?:V-\\d+|criteria:[A-Z0-9-]+|script:[a-z][a-z0-9-]*(?:@[A-Za-z][A-Za-z0-9]*)?))*$"
+      },
+      "blocking": true,
+      "source": "schema/plan.md:29"
     },
 
     {

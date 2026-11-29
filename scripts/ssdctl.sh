@@ -30,6 +30,12 @@
 #   bash scripts/ssdctl.sh advance <artifact> --to <Ready|Implemented|Deprecated> [--actor agent:<id>] [--external <ref>] [--dry-run]
 #   bash scripts/ssdctl.sh queue <artifact> [--json]
 #   bash scripts/ssdctl.sh verify <artifact>
+#   bash scripts/ssdctl.sh task scan [--plan <path>] [--json]
+#   bash scripts/ssdctl.sh task list [--plan <path>] [--json]
+#   bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
+#   bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
+#   bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
+#   bash scripts/ssdctl.sh task verify --plan <path> [--json]
 #   bash scripts/ssdctl.sh --python      只打印解析到的解释器路径(不跑 ssdctl.py)
 
 set -uo pipefail

@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from _support import make_repo, read_fixture, run_cli  # noqa: E402  (sys.path 由 _support 注入)
+from _support import make_criteria, make_repo, read_fixture, run_cli  # noqa: E402  (sys.path 由 _support 注入)
 
 from lib.criteria import (  # noqa: E402
     Criterion,
@@ -201,6 +201,225 @@ class RepoScopeTests(unittest.TestCase):
             self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
             self.assertIn("S-2 无场景覆盖", completed.stdout)
             self.assertIn("PLAN-COVERAGE-S", completed.stdout)
+
+
+REPO_REQUIRE_FIELD_PARAMS = dict(REPO_PARAMS, require_field=True)
+
+PRD_ONE_SCENARIO = """# PRD
+
+## 场景 (Scenarios)
+
+### 场景: S-1 正常路径
+
+- 正常路径
+"""
+
+PLAN_ONE_CASE_WITH_SCENE = """# Plan
+
+## 验证用例 (Verification)
+
+### V-1: 正常路径
+
+**场景**: S-1
+"""
+
+# V-1 的声明位保留,但它自己**没有** `**场景**:` 行(反例)。
+PLAN_ONE_CASE_WITHOUT_SCENE = """# Plan
+
+## 验证用例 (Verification)
+
+### V-1: 正常路径
+
+**断言归属**: Change #1
+"""
+
+
+class RepoScopeRequireFieldTests(unittest.TestCase):
+    """跨层求值路径上的 `require_field`(repo scope)。
+
+    to 侧 = Plan 制品;每个 `V-n` 声明必须自带一条 `**场景**:` 行。
+    """
+
+    def _docs(self, plan_text: str) -> list[RepoDocument]:
+        return [
+            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
+            RepoDocument("plan", "scope-demo", _doc("plan/scope-demo.md", plan_text)),
+        ]
+
+    def test_repo_scope_require_field_passes_when_every_case_has_a_scene_line(self):
+        result = evaluate_repo(
+            [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
+            "plan",
+            self._docs(PLAN_ONE_CASE_WITH_SCENE),
+        )
+        self.assertTrue(
+            result.passed,
+            f"每个 V 都有场景行 ⇒ 必须通过: {[i.message for i in result.failures]}",
+        )
+
+    def test_repo_scope_require_field_fails_and_names_the_case(self):
+        result = evaluate_repo(
+            [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
+            "plan",
+            self._docs(PLAN_ONE_CASE_WITHOUT_SCENE),
+        )
+        self.assertFalse(result.passed, "V-1 没有 `**场景**:` 行 ⇒ 必须失败")
+        hits = [
+            item
+            for item in result.failures
+            if "V-1" in item.message and "缺少" in item.message
+        ]
+        self.assertTrue(
+            hits,
+            f"必须报出 V-1 缺少场景行: {[i.message for i in result.failures]}",
+        )
+        violation = hits[0]
+        self.assertEqual("plan/scope-demo.md", violation.rel)
+        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        self.assertEqual(expected_line, violation.line)
+        self.assertIn(f"plan/scope-demo.md:{expected_line}", violation.message)
+
+    def test_repo_scope_without_require_field_keeps_the_old_behaviour(self):
+        """`require_field` 不出现 ⇒ 跨层行为与旧实现一致(不新增「缺少」违规)。"""
+        result = evaluate_repo(
+            [_criterion(REPO_PARAMS)], "plan", self._docs(PLAN_ONE_CASE_WITHOUT_SCENE)
+        )
+        messages = [item.message for item in result.failures]
+        self.assertFalse(
+            any("缺少" in message for message in messages),
+            f"不要求字段行时不得报「缺少」: {messages}",
+        )
+
+
+class RepoScopeRequireFieldIsolationTests(unittest.TestCase):
+    """`require_field` 在跨层路径上的两个真实缺陷(看板 task-50)。
+
+    缺陷 1:无同 topic 的上游 PRD 时,V 侧检查整段跳过 ⇒ 该 Plan 真空通过。
+    缺陷 2:owners 跨候选制品取并集 ⇒ 同 topic 另一份 Plan 的场景行掩盖本制品的缺失。
+    """
+
+    GOOD_REL = "plan/2026-01-01-scope-demo/scope-demo.md"
+    BAD_REL = "plan/2026-02-01-scope-demo/scope-demo.md"
+    ORPHAN_REL = "plan/2026-01-01-probe/probe.md"
+
+    def _same_topic_docs(self, good_text: str, bad_text: str) -> list[RepoDocument]:
+        return [
+            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
+            RepoDocument("plan", "scope-demo", _doc(self.GOOD_REL, good_text)),
+            RepoDocument("plan", "scope-demo", _doc(self.BAD_REL, bad_text)),
+        ]
+
+    def test_sibling_plan_cannot_mask_the_missing_scene_line(self) -> None:
+        """AC1:同 topic 两份 Plan,只有一份缺场景行 ⇒ 只指名那一份。"""
+        result = evaluate_repo(
+            [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
+            "plan",
+            self._same_topic_docs(PLAN_ONE_CASE_WITH_SCENE, PLAN_ONE_CASE_WITHOUT_SCENE),
+        )
+        hits = [item for item in result.failures if "缺少" in item.message]
+        self.assertEqual(
+            1,
+            len(hits),
+            f"必须**只**报出缺场景行的那一份: {[i.message for i in result.failures]}",
+        )
+        violation = hits[0]
+        self.assertIn("V-1", violation.message)
+        self.assertEqual(self.BAD_REL, violation.rel)
+        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        self.assertEqual(expected_line, violation.line)
+        self.assertIn(f"{self.BAD_REL}:{expected_line}", violation.message)
+        self.assertTrue(
+            all(self.GOOD_REL not in item.message for item in result.failures),
+            f"另一份制品不得被点名: {[i.message for i in result.failures]}",
+        )
+
+    def test_plan_without_same_topic_prd_is_still_checked(self) -> None:
+        """AC2:没有同 topic 上游 PRD 的 Plan 不得真空通过。"""
+        docs = [
+            RepoDocument("plan", "probe", _doc(self.ORPHAN_REL, PLAN_ONE_CASE_WITHOUT_SCENE)),
+        ]
+        result = evaluate_repo([_criterion(REPO_REQUIRE_FIELD_PARAMS)], "plan", docs)
+        hits = [item for item in result.failures if "缺少" in item.message]
+        self.assertEqual(
+            1,
+            len(hits),
+            f"无上游 PRD 时 V 侧检查也必须执行: {[i.message for i in result.failures]}",
+        )
+        violation = hits[0]
+        self.assertIn("V-1", violation.message)
+        self.assertEqual(self.ORPHAN_REL, violation.rel)
+        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        self.assertEqual(expected_line, violation.line)
+        self.assertIn(f"{self.ORPHAN_REL}:{expected_line}", violation.message)
+
+    def test_every_plan_with_a_scene_line_passes(self) -> None:
+        """AC3:正例 —— 所有 V-n 都有场景行 ⇒ 通过。"""
+        result = evaluate_repo(
+            [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
+            "plan",
+            self._same_topic_docs(PLAN_ONE_CASE_WITH_SCENE, PLAN_ONE_CASE_WITH_SCENE),
+        )
+        self.assertTrue(
+            result.passed,
+            f"所有 V 都有场景行 ⇒ 必须通过: {[i.message for i in result.failures]}",
+        )
+
+    def test_scene_coverage_on_the_from_side_is_unchanged(self) -> None:
+        """R4:S 侧覆盖语义零回归 —— 没有 Plan 声明场景时仍报「S-1 无场景覆盖」。"""
+        docs = [
+            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
+            RepoDocument(
+                "plan", "scope-demo", _doc("plan/scope-demo.md", PLAN_ONE_CASE_WITHOUT_SCENE)
+            ),
+        ]
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        messages = [item.message for item in result.failures]
+        self.assertTrue(
+            any("S-1 无场景覆盖" in message for message in messages),
+            f"S 侧覆盖语义不得回归: {messages}",
+        )
+
+    def test_orphan_plan_without_require_field_is_not_flagged(self) -> None:
+        """R5:`require_field` 缺席 ⇒ 行为逐字不变(不报「缺少」)。"""
+        docs = [
+            RepoDocument("plan", "probe", _doc(self.ORPHAN_REL, PLAN_ONE_CASE_WITHOUT_SCENE)),
+        ]
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        messages = [item.message for item in result.failures]
+        self.assertFalse(
+            any("缺少" in message for message in messages),
+            f"不要求字段行时不得报「缺少」: {messages}",
+        )
+
+    def test_cli_reports_the_orphan_plan_missing_its_scene_line(self) -> None:
+        """AC2 的端到端版:`ssdctl criteria <plan>` 必须点名缺场景行的 V-n。"""
+        with tempfile.TemporaryDirectory() as base:
+            criteria = make_criteria(
+                Path(base),
+                drop={"PLAN-COVERAGE-S"},
+                extra=[
+                    {
+                        "id": "PLAN-COVERAGE-S",
+                        "layer": "plan",
+                        "title": "跨层覆盖",
+                        "kind": "coverage_complete",
+                        "params": dict(REPO_REQUIRE_FIELD_PARAMS),
+                        "blocking": True,
+                        "source": "schema/plan.md:44",
+                    }
+                ],
+            )
+            repo = make_repo(
+                Path(base),
+                files={self.ORPHAN_REL: PLAN_ONE_CASE_WITHOUT_SCENE},
+                criteria=criteria,
+            )
+            completed = run_cli(repo, "criteria", self.ORPHAN_REL)
+            self.assertIn(
+                "V-1 缺少 `**场景**:` 行",
+                completed.stdout,
+                f"CLI 必须点名缺场景行的 V-n: {completed.stdout}{completed.stderr}",
+            )
 
 
 if __name__ == "__main__":

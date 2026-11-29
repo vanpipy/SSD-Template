@@ -529,13 +529,23 @@ def posix_of(root: Path) -> str:
     return _POSIX_CACHE[key]
 
 
+# 漂移修复行(契约 R12-D4 新增的输出行):golden 语料冻结在 bash 原件的字节级,
+# 原件没有这行 ⇒ 比对前**两侧对称剥除**;修复行本身由 `SyncPrdRepairHintTest` 单独断言。
+REPAIR_LINE_RE = re.compile(
+    r"^修复: (?:python scripts/sync-prd\.py|\{RUN\} scripts/\{SYNC-prd\})[^\n]*\n",
+    re.MULTILINE,
+)
+
+
 def canon(text: str, root: Path) -> str:
     """归一化(与 Lead 差分器同一套口径)。
 
     临时根有三种形态:Windows 原生(`C:\\...`)、JSON 转义(`C:\\\\...`)、
     Git Bash 的 POSIX 形态(本机 %TEMP% 下为 `/tmp/...`)—— 三者都要归一。
+
+    漂移修复行(契约 R12-D4)在这里一并剥除:语料冻结在 bash 原件,原件没有这行。
     """
-    s = text
+    s = REPAIR_LINE_RE.sub("", text)
     native = str(root)
     variants = [
         native,
@@ -833,6 +843,133 @@ class SyncPrdPortAgainstOriginalTest(unittest.TestCase):
                             canon(fp[rel].decode("utf-8", "replace"), rp),
                             f"{case['name']}: {rel} 内容不同",
                         )
+
+
+class SyncPrdRepairHintTest(unittest.TestCase):
+    """漂移必须自带修复命令(契约 R12-D4 / F6 残留)。
+
+    统计块漂移是**隐式依赖**:没人知道「新增/删除制品后必须跑回写」,
+    漂移消息也不带修复命令。所以 `--check` 每报一条漂移,必须紧跟一行
+    可直接复制的修复命令;统计块与台账是**两处不同的写入目标**,
+    修复行不得混为一条。
+
+    注:golden 语料冻结在 bash 原件字节级(原件已删、不可重采),所以
+    修复行在 `canon()` 里对称剥除后比对;它本身由本类断言。
+    """
+
+    DRIFT_CASES = (
+        "check-stats-drift",
+        "readme-missing-markers-check",
+        "check-missing-ledger",
+        "check-missing-skeleton-rows",
+        "check-unmarked-pending-row",
+    )
+    REPAIR_PREFIX = "修复: "
+    # golden 语料的 absent_markers 全集(这三个子串不得出现在输出里)
+    FORBIDDEN_SUBSTRINGS = ("统计回写", "规格统计无变化", "台账新建")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.corpus = load_corpus()
+        cls.by_name = {c["name"]: c for c in cls.corpus["cases"]}
+
+    def _run_case(self, name: str, files: dict[str, str] | None = None):
+        case = self.by_name[name]
+        with tempfile.TemporaryDirectory(prefix="sync-prd-fix-") as tmp:
+            root = Path(tmp)
+            seed(root, case["files"] if files is None else files)
+            stage(root)
+            return run([sys.executable, "scripts/sync-prd.py", *case["args"]], root)
+
+    def test_every_drift_case_carries_one_repair_line_per_drift(self) -> None:
+        """逐条对账:修复行数 == 漂移行数(不是「有就行」)。"""
+        for name in self.DRIFT_CASES:
+            with self.subTest(case=name):
+                rc, out, err = self._run_case(name)
+                self.assertEqual(rc, 1, f"{name}: 漂移必须 exit 1")
+                drift = [line for line in out.splitlines() if line.startswith("✗")]
+                repairs = [
+                    line for line in out.splitlines() if line.startswith(self.REPAIR_PREFIX)
+                ]
+                self.assertTrue(drift, f"{name}: 没有漂移行")
+                self.assertEqual(
+                    len(repairs),
+                    len(drift),
+                    f"{name}: 修复行数与漂移行数不符",
+                )
+                for line in repairs:
+                    self.assertTrue(
+                        line.startswith(f"{self.REPAIR_PREFIX}python scripts/sync-prd.py "),
+                        f"{name}: 修复命令不是可复制的相对仓根命令: {line!r}",
+                    )
+                self.assertNotIn(
+                    self.REPAIR_PREFIX, err, f"{name}: 修复命令应走 stdout(门禁合流打印)"
+                )
+
+    def test_stats_drift_and_ledger_drift_are_not_merged_into_one_line(self) -> None:
+        """两类漂移同时出现 ⇒ 两条修复行、目标不同(统计块 vs 台账)。"""
+        stats_files = dict(self.by_name["check-stats-drift"]["files"])
+        ledger_files = dict(self.by_name["check-unmarked-pending-row"]["files"])
+        merged = dict(stats_files)
+        for rel, content in ledger_files.items():
+            if rel != "README.md":  # 统计块用漂移那份,台账用待办行那份
+                merged[rel] = content
+        rc, out, err = self._run_case("check-stats-drift", merged)
+        self.assertEqual(rc, 1, "两类漂移同时出现时仍须 exit 1")
+        drift = [line for line in out.splitlines() if line.startswith("✗")]
+        repairs = [
+            line for line in out.splitlines() if line.startswith(self.REPAIR_PREFIX)
+        ]
+        self.assertEqual(len(drift), 2, f"应为两条漂移,实为 {drift!r}")
+        self.assertEqual(len(repairs), 2, f"应为两条修复行,实为 {repairs!r}")
+        self.assertNotEqual(repairs[0], repairs[1], "两类漂移的修复行混成了同一条")
+        self.assertTrue(
+            any("README.md" in line for line in repairs), "缺统计块那一条的修复行"
+        )
+        self.assertTrue(any("台账" in line for line in repairs), "缺台账那一条的修复行")
+
+    def test_json_mode_keeps_the_frozen_payload_and_hides_the_repair_line(self) -> None:
+        """JSON 模式:载荷键序冻结 ⇒ 不加字段;原漂移文案一字不改。"""
+        case = self.by_name["check-stats-drift"]
+        with tempfile.TemporaryDirectory(prefix="sync-prd-fix-json-") as tmp:
+            root = Path(tmp)
+            seed(root, case["files"])
+            stage(root)
+            rc, out, err = run(
+                [sys.executable, "scripts/sync-prd.py", "--json", "--check"], root
+            )
+        self.assertEqual(rc, 1)
+        payload = json.loads(out)
+        self.assertNotIn(self.REPAIR_PREFIX, out, "JSON 模式不该打印修复行")
+        self.assertEqual(
+            [key for key in payload if self.REPAIR_PREFIX in key],
+            [],
+            "JSON 载荷不该新增修复字段(键序是冻结契约)",
+        )
+        errors = payload.get("errors") or []
+        self.assertTrue(
+            any("规格统计块已过期" in item for item in errors),
+            f"JSON 载荷丢了原漂移文案: {errors!r}",
+        )
+        self.assertTrue(
+            any("请运行 `scripts/sync-prd.py` 重新生成" in item for item in errors),
+            f"JSON 载荷的漂移文案被改写了: {errors!r}",
+        )
+        self.assertFalse(
+            [item for item in errors if self.REPAIR_PREFIX in item],
+            "JSON 漂移文案里不该混入修复行",
+        )
+
+    def test_repair_lines_avoid_golden_absent_markers(self) -> None:
+        """修复行不得含 golden 的 absent_markers 子串(否则破坏冻结语料)。"""
+        for name in self.DRIFT_CASES:
+            with self.subTest(case=name):
+                _, out, _ = self._run_case(name)
+                for line in out.splitlines():
+                    if not line.startswith(self.REPAIR_PREFIX):
+                        continue
+                    for bad in self.FORBIDDEN_SUBSTRINGS:
+                        self.assertNotIn(bad, line, f"{name}: 修复行含禁用子串 {bad!r}")
 
 
 def _collect_to_disk() -> None:

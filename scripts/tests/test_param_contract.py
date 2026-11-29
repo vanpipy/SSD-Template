@@ -40,6 +40,17 @@ FULL_PARAMS: dict[str, dict] = {
     "count_min": {"regex": r"^- \[ \]", "min_count": 1},
     "no_placeholder": {"regex": r"\{[^}]+\}"},
     "coverage_complete": {"from_prefix": "AC", "to_prefix": "S", "via_field": "覆盖"},
+    # Round 5 新增的两个 kind(表格单元格的取值枚举 / 形态匹配)。
+    "table_cell_enum": {
+        "header_regex": r"^\| # \|",
+        "column": "状态",
+        "values": ["Todo", "Doing"],
+    },
+    "table_cell_pattern": {
+        "header_regex": r"^\| # \|",
+        "column": "验证",
+        "pattern": r"^V-\d+$",
+    },
 }
 
 DOC_TEXT = "# 样例\n\n- [ ] AC-1 目标一\n"
@@ -152,6 +163,23 @@ class ParamContractTests(unittest.TestCase):
         params = dict(FULL_PARAMS["coverage_complete"])
         params["scope"] = "workspace"
         self._assert_rejects("coverage_complete", params, "scope 不受支持")
+
+    def test_require_field_must_be_boolean(self):
+        """`require_field` 取非布尔值 ⇒ 加载期拒绝(退出码 2 的来源),不静默当 false。"""
+        for value in ("yes", "true", 1, 0, None):
+            with self.subTest(value=value):
+                params = dict(FULL_PARAMS["coverage_complete"])
+                params["require_field"] = value
+                self._assert_rejects("coverage_complete", params, "require_field 必须是布尔值")
+
+    def test_require_field_boolean_loads(self):
+        """反向检查:`require_field: true` 是合法参数,必须能加载(别把门禁焊死)。"""
+        params = dict(FULL_PARAMS["coverage_complete"])
+        params["require_field"] = True
+        path = write_criteria([criterion_dict("coverage_complete", params)])
+        criteria = load_criteria(path)
+        self.assertEqual(1, len(criteria))
+        self.assertIs(True, criteria[0].params["require_field"])
 
     def test_valid_criteria_still_load(self):
         """反向检查:参数合法的判据必须仍能加载(别把门禁焊死)。"""

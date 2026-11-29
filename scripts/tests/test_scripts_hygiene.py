@@ -218,9 +218,9 @@ class ScriptsHygiene(unittest.TestCase):
     def test_gate_count_matches_contract(self):
         """门禁个数是契约的一部分 —— 增删门禁必须同时改契约与快照。"""
         self.assertEqual(
-            7,
+            8,
             len(GATE_SCRIPT_NAMES),
-            "仓内门禁应为 7 个(真源 lib/commands.py 的 GATE_SCRIPTS)",
+            "仓内门禁应为 8 个(真源 lib/commands.py 的 GATE_SCRIPTS)",
         )
 
     def test_repo_text_files_cover_tracked_files(self):
@@ -239,7 +239,12 @@ class ScriptsHygiene(unittest.TestCase):
         if proc.returncode != 0:
             self.skipTest("git 不可用 —— 取不到受版本控制的文件清单")
         tracked = [line for line in proc.stdout.splitlines() if line.strip()]
-        self.assertTrue(tracked, "git ls-files 没有输出 —— 本条断言无法执行")
+        if not tracked:
+            # 没有 git 上下文(不在 git 仓内 / 仓里还没有任何被跟踪文件)⇒ 本条断言的
+            # **前提**不成立 ⇒ skip,不得 fail(REQ-7 / F7:拓扑假设,不是逻辑失败)。
+            self.skipTest(
+                "git ls-files 没有输出(不在 git 仓内或仓里没有受跟踪文件)—— 本条断言的前提不成立"
+            )
         expected = set()
         for rel in tracked:
             path = REPO_ROOT / rel

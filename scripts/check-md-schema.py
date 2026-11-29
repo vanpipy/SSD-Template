@@ -39,6 +39,21 @@
 import os
 import re
 import sys
+from pathlib import Path
+
+# 仓内分层例外(本轮唯一一条):占位符规则只有一份实现 —— `scripts/lib/criteria.py`。
+# 顶层门禁平时不反向依赖库;这里调用判据引擎的公开 API,是为了消除第二份占位符
+# 正则(契约 Round 10 · REQ-6「同一规则只留一份实现」)。例外说明由仓主在
+# scripts/README.md 的分层说明处登记。
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from lib.criteria import (  # noqa: E402
+    contains_placeholder_token,
+    find_placeholder_hits,
+    is_placeholder_token,
+)
 
 SCRIPT_PATH = sys.argv[0]
 
@@ -60,8 +75,9 @@ USAGE = """用法: python scripts/check-md-schema.py [--json] [--root DIR] [--st
 TOPIC_RE = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
 DATE_RE = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
 DATETOPIC_RE = re.compile(r'^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$')
-PLACEHOLDER_RE = re.compile(r'\{[A-Z][A-Z_-]+\}|\{[A-Z_-]+ [A-Z_-]+\}')
-PLACEHOLDER_ANY_RE = re.compile(r'\{[a-zA-Z_-]+\}|\{[a-zA-Z_-]+ [a-zA-Z_-]+\}')
+# 占位符正则**不在这里**:唯一实现是 `scripts/lib/criteria.py` 的
+# 「模板占位符字面量(唯一实现)」一节(集合从 schema/** 模板 md 抽取),
+# 本门禁调用它的公开 API。
 STATE_RE = re.compile(r'^(Draft|Ready|Implemented|Deprecated)')
 # 状态块元数据的取值格式(实施契约 §3.1)
 #   状态块 = 4 行固定顺序
@@ -332,8 +348,11 @@ def field_value(lines, key):
 
 
 def is_placeholder_value(value):
-    """对应 bash 的 is_placeholder_value:整串匹配 `^\\{.*\\}$`。"""
-    return bool(re.match(r'^\{.*\}$', value))
+    """对应 bash 的 is_placeholder_value:整串匹配 `^\\{.*\\}$`。
+
+    实现转调判据引擎(`scripts/lib/criteria.py`)—— 占位符规则只留一份实现。
+    """
+    return is_placeholder_token(value)
 
 
 def grep_any(lines, pattern):
@@ -569,9 +588,10 @@ def check_prd(lines, rel):
         err('%s — `## 场景` 段没有 Given/When/Then(`**Given**`)' % rel)
 
     # 占位符(复审段除外: 那里的占位符由阶段规则判定)
-    placeholders = [(index + 1, line)
-                    for index, line in enumerate(file_without_section(lines, '复审'))
-                    if PLACEHOLDER_RE.search(line)]
+    # 判定实现来自判据引擎(唯一实现):集合 = schema/** 模板 md 里真实出现过的
+    # 模板占位符字面量;仓库标识写法({B}/src/x.py、{标识}/path)不在集合内 ⇒ 不判红。
+    placeholders = [(number, line)
+                    for number, line, _found in find_placeholder_hits(ROOT, file_without_section(lines, '复审'))]
     if placeholders:
         err('%s — 仍含模板占位符:' % rel)
         for number, line in placeholders:
@@ -701,7 +721,7 @@ def check_testcase(lines, rel, file_path):
         value = read_meta(lines, field)
         if not value:
             err('%s — 元信息缺少必填行 `%s`' % (rel, field))
-        elif PLACEHOLDER_ANY_RE.search(value):
+        elif contains_placeholder_token(value):
             err('%s — 元信息 `%s` 仍为占位符: %s' % (rel, field, value))
 
     state_value = read_meta(lines, '状态')

@@ -216,6 +216,12 @@ def _color_codes() -> tuple[str, str, str, str, str]:
     return ("\x1b[0;31m", "\x1b[0;33m", "\x1b[0;32m", "\x1b[0;36m", "\x1b[0m")
 
 
+# 漂移修复命令(相对**仓根**、可直接复制执行)。
+# 契约 R12-D4:统计块 / 台账漂移是**隐式依赖** —— 光说「漂移了」不等于「知道怎么修」,
+# 所以修复命令必须贴在漂移行旁边;命令只此一份,别在别处再写一遍。
+REPAIR_COMMAND = "python scripts/sync-prd.py"
+
+
 class Reporter:
     """结果收集与打印 —— 复现 bash 原件「即时打印 + JSON 模式只收集」的两种行为。"""
 
@@ -246,6 +252,19 @@ class Reporter:
     def ok(self, message: str) -> None:
         if not self.json_mode:
             sys.stdout.write(f"{self.color_ok}✓{self.color_reset} {message}\n")
+
+    def fix(self, target: str) -> None:
+        """打印**这一条**漂移的修复命令(仅人类可读模式)。
+
+        每条漂移各带一行 —— 统计块漂移与台账漂移是**两处不同的写入目标**,
+        原因不同、修复行也不同,不得混成一条。
+
+        JSON 模式的载荷键序是**冻结契约**(见 `scripts/tests/test_sync_prd_port.py`
+        的 `test_port_uses_new_identity`),所以这里不给 JSON 加字段 ——
+        修复命令只出现在人类可读输出里。
+        """
+        if not self.json_mode:
+            sys.stdout.write(f"修复: {REPAIR_COMMAND} — {target}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -505,6 +524,7 @@ def _ledger_mark_and_count(ledger: Ledger, ledger_file: Path, batch_dir: Path | 
     if patch:
         if ledger.check_mode:
             reporter.err(f"{base} — 台账有未标记的待办行 — 请运行 `scripts/sync-prd.py` 标记")
+            reporter.fix(f"回写 {base} 的台账待办行状态")
         else:
             out_lines = []
             for line_number, row in enumerate(lines, start=1):
@@ -544,6 +564,7 @@ def _ledger_register_batch(
                 f"material/{batch_name}/PRDS.md — 批次台账缺失(该批次 {len(materials)} 份素材未登记) "
                 "— 请运行 `scripts/sync-prd.py` 生成"
             )
+            reporter.fix(f"生成 material/{batch_name}/PRDS.md 台账")
             return
         content = (
             f"# PRD 台账 — material/{batch_name}\n"
@@ -610,6 +631,7 @@ def _ledger_register_batch(
                 f"material/{batch_name}/PRDS.md — 台账缺少 {count} 行素材骨架行 "
                 "— 请运行 `scripts/sync-prd.py` 补登"
             )
+            reporter.fix(f"补登 material/{batch_name}/PRDS.md 台账骨架行")
         else:
             kept = _split_lines_keepends(text)
             last = 0
@@ -788,6 +810,7 @@ def main(argv: list[str]) -> int:
             reporter.err(
                 "README.md 缺少 prd-stats 标记块 — 统计块无法核对(违反契约 M12 的唯一写入点约定)"
             )
+            reporter.fix("回写根 README.md 的 prd-stats 统计块")
         else:
             reporter.warn("统计回写跳过: README.md 未找到 prd-stats 标记")
     else:
@@ -802,6 +825,7 @@ def main(argv: list[str]) -> int:
             )
         elif check_mode:
             reporter.err("README.md 规格统计块已过期 — 请运行 `scripts/sync-prd.py` 重新生成")
+            reporter.fix("回写根 README.md 的 prd-stats 统计块")
             if not json_mode:
                 sys.stdout.write(
                     _prefix_lines(

@@ -28,8 +28,8 @@ scripts/
 ├── sync-test-index.py         ← 同步:test_cases/_index.md 再生
 ├── deep-scan.py               ← 可选层:deep/ 理解底座台账扫描
 ├── lib/                       ← 库(被 ssdctl.py 与单测 import,自身不单独执行)
-│   ├── __init__.py  artifacts.py  commands.py  criteria.py
-│   └── dispatch.py  paths.py     util.py
+│   ├── __init__.py  artifacts.py  brief.py  commands.py  criteria.py
+│   └── dispatch.py  ledger.py    paths.py   tasks.py   util.py
 ├── acceptance/                ← 验收(run-all-gates.sh 是 CI 的门禁入口)
 │   ├── a17-e2e.sh  agent-first-acceptance.py  clone-verify.sh
 │   └── recheck.sh  run-all-gates.sh
@@ -41,7 +41,7 @@ scripts/
 树里是相对 `scripts/` 的短名;**完整仓库相对路径**(`scripts/...`)见下方分组清单。
 
 **谁负责谁**:`scripts/ssdctl.sh` → `scripts/ssdctl.py` → `scripts/lib/*` 是**唯一一条调用链**(命令 → CLI → 库);
-`scripts/check-*.py` 与 `scripts/check-repo-baseline.py` / `scripts/sync-*.py` 是**独立门禁**,只被 `GATE_SCRIPTS` 聚合,不反向依赖库;
+`scripts/check-*.py` 与 `scripts/check-repo-baseline.py` / `scripts/sync-*.py` 是**独立门禁**,只被 `GATE_SCRIPTS` 聚合,不反向依赖库;**唯一例外**:`scripts/check-md-schema.py` 的占位符判定调用判据引擎的公开 API(`scripts/lib/criteria.py` 的 `is_placeholder_token` / `contains_placeholder_token` / `find_placeholder_hits`)—— 因为「模板占位符」这条规则此前在门禁与判据引擎**各有一份实现**,按 §2.2「同一规则只留一份实现」收敛到判据引擎后,门禁改为调用它而不自带第二份正则(例外由仓主登记,见 §2.2 末的同源规则清单);
 `scripts/acceptance/*` 与 `scripts/tests/*` 是**验证层**:其中 `scripts/acceptance/run-all-gates.sh` 是 **CI 的门禁入口**(CI 与本地跑同一条命令 ⇒ 门禁清单不可能在两边漂移),其余只验证上面三层。
 
 ## 2. 脚本清单
@@ -53,13 +53,13 @@ scripts/
 | 路径 | 职责 | 调用形态 | 退出码 | 谁调用它 | 改了要同步改哪里 | 必跑 |
 |------|------|---------|--------|---------|-----------------|------|
 | `scripts/ssdctl.sh` | 跨平台入口:把 `scripts/ssdctl.py` 交给一个**真实存在**的 Python 解释器(Windows 的 `python` 可能是 Microsoft Store 占位符,会命中 exit 9009) | `bash scripts/ssdctl.sh <子命令> [参数]`<br>`bash scripts/ssdctl.sh --python`(只打印解析出的解释器路径) | 透传 `scripts/ssdctl.py` 的 0 / 1 / 2;**找不到任何可用解释器 → 2**(并列出试过的候选,不静默继续) | `.github/workflows/spec-check.yml` 的「门禁」与「判据引擎单元测试」两个步骤、`.agents/skills/to-prd/SKILL.md`、`.agents/skills/validate-spec/SKILL.md`、`scripts/acceptance/recheck.sh`、`scripts/acceptance/clone-verify.sh`、`scripts/tests/test_acceptance_rules.py` | `scripts/ssdctl.py`(被包装的命令)、`AGENTS.md` §3.6 命令形态、`WORKFLOW.md` §6 与 §11.7、`.agents/skills/*`(全部按 `bash scripts/ssdctl.sh` 写) | — |
-| `scripts/ssdctl.py` | 仓内机器能力的唯一入口:状态推进 / 调度扫描 / 判据评估 / 门禁聚合 | **首选**`bash scripts/ssdctl.sh <子命令> [参数]`(解释器解析由包装器负责);本文件是实现,直接调用需自己先解析解释器(见 `scripts/ssdctl.sh --python`)。子命令清单见 `AGENTS.md` §3.6(**只在那里写一份**) | 0 = 通过 / 成功,1 = 违规 / 校验失败,2 = 用法或内部错误(判据文件缺失一律退 2,**绝不静默放行**) | `scripts/ssdctl.sh`(包装)、`scripts/lib/commands.py`(实现)、`.agents/skills/validate-spec/SKILL.md`、`AGENTS.md` §3.6、`WORKFLOW.md` §6 与 §11.7、`scripts/acceptance/agent-first-acceptance.py`、`scripts/tests/_support.py` | 实施契约 §5(CLI 表面)、`scripts/lib/commands.py`、`AGENTS.md` §3.6、`WORKFLOW.md` §6 与 §11.7、`.agents/skills/*`、`scripts/tests/test_acceptance_rules.py`(旧命令形态残留检查) | — |
+| `scripts/ssdctl.py` | 仓内机器能力的唯一入口:状态推进 / 调度扫描 / 判据评估 / 门禁聚合 / **任务派发(Change 级)** | **首选**`bash scripts/ssdctl.sh <子命令> [参数]`(解释器解析由包装器负责);本文件是实现,直接调用需自己先解析解释器(见 `scripts/ssdctl.sh --python`)。子命令清单见 `AGENTS.md` §3.6(**只在那里写一份**) | 0 = 通过 / 成功,1 = 违规 / 校验失败,2 = 用法或内部错误(判据文件缺失一律退 2,**绝不静默放行**) | `scripts/ssdctl.sh`(包装)、`scripts/lib/commands.py`(实现)、`.agents/skills/validate-spec/SKILL.md`、`AGENTS.md` §3.6、`WORKFLOW.md` §6 与 §11.7、`scripts/acceptance/agent-first-acceptance.py`、`scripts/tests/_support.py` | 实施契约 §5(CLI 表面)、`scripts/lib/commands.py`、`AGENTS.md` §3.6、`WORKFLOW.md` §6 与 §11.7、`.agents/skills/*`、`scripts/tests/test_acceptance_rules.py`(旧命令形态残留检查) | — |
 
-### 2.2 门禁(7 —— `scripts/lib/commands.py` 的 `GATE_SCRIPTS` 全集)
+### 2.2 门禁(8 —— `scripts/lib/commands.py` 的 `GATE_SCRIPTS` 全集)
 
-这 7 个 = `scripts/lib/commands.py` 的 `GATE_SCRIPTS` 全集(仓内**唯一**门禁清单真源;本表不另立清单)。运行顺序:`check-naming` → `check-md-schema` → `check-traceability` → `check-repo-baseline` → `check-doc-links` → `sync-prd --check` → `sync-test-index --check`。
+这 8 个 = `scripts/lib/commands.py` 的 `GATE_SCRIPTS` 全集(仓内**唯一**门禁清单真源;本表不另立清单)。运行顺序:`check-naming` → `check-md-schema` → `check-traceability` → `check-repo-baseline` → `check-doc-links` → `sync-prd --check` → `sync-test-index --check` → `check-checklists`。
 
-> **行尾 / 冲突标记不在这张表里**:「受版本控制的文件不得含 CR 字节」「不得残留冲突占位标记」由**判据引擎的仓库层判据**承担(`REPO-NO-CR` / `REPO-NO-PLACEHOLDER`,数据在 `schema/criteria.json`),随 `bash scripts/ssdctl.sh gate` 执行。仓内**没有独立的行尾检查脚本** —— 同一条规则只留一份实现(Phase A 收敛,见 §8.2)。只跑仓库层判据:`bash scripts/ssdctl.sh criteria --repo`。
+> **行尾 / 冲突标记不在这张表里**:「受版本控制的文件不得含 CR 字节」「不得残留冲突占位标记」由**判据引擎的仓库层判据**承担(`REPO-NO-CR` / `REPO-NO-PLACEHOLDER`,数据在 `schema/criteria.json`),随 `bash scripts/ssdctl.sh gate` 执行。仓内**没有独立的行尾检查脚本** —— 同一条规则只留一份实现(Phase A 收敛,见 §8.2)。**模板占位符**这条规则同理:唯一实现在判据引擎(`scripts/lib/criteria.py`;集合 = `schema/**` 模板 md 里真实出现过的占位符字面量 ⇒ 仓库标识写法 `{B}/src/x.py` 与文档槽位 `{标识}` 都不算占位符),`scripts/check-md-schema.py` 调用它、不再自带正则。只跑仓库层判据:`bash scripts/ssdctl.sh criteria --repo`。
 
 | 路径 | 职责 | 调用形态 | 退出码 | 谁调用它 | 改了要同步改哪里 | 必跑 |
 |------|------|---------|--------|---------|-----------------|------|
@@ -70,6 +70,13 @@ scripts/
 | `scripts/check-doc-links.py` | 仓内受版本控制的 Markdown 相对链接死链;含 `{}` 的占位路径不算错;`#L12` 行号锚点不算错;段内锚点只 ⚠;外链不检查(禁网络) | `"$PY" scripts/check-doc-links.py [--json] [--root DIR]` | 0 = 无死链,1 = 有死链,2 = 调用错误 / 环境错误 | `scripts/lib/commands.py`、`.github/workflows/spec-check.yml`「门禁」步骤、`scripts/acceptance/a17-e2e.sh`、`scripts/acceptance/agent-first-acceptance.py`、`scripts/acceptance/clone-verify.sh` | 各 `.md` 里的相对链接、`scripts/check-doc-links.py` 的 `skip_dirs`,以及仓库层判据的受检集合口径(`scripts/lib/commands.py` 的 `REPO_TEXT_SKIP_PARTS`;成员以代码为准,本文档不写死) | **是** |
 | `scripts/sync-prd.py` | PRD 台账机械登记(可选层 `material/{YYYY-MM-DD}/PRDS.md`)+ 根 README 统计块再生成;**只写这两处**,统计块标记外的内容永不触碰;不做任何 git 写操作;写模式幂等 | `"$PY" scripts/sync-prd.py [--json] [--root DIR] [--check]`<br>写模式 = 不带 `--check` | 0 = 通过 / 已更新,1 = 违规(`--check` 下表示统计块或台账与实际制品漂移),2 = 调用 / 环境错误 | `scripts/lib/commands.py`、`.github/workflows/spec-check.yml` 的「PRD 台账登记」与「门禁」两步、`.agents/skills/sync-prd/SKILL.md` | `schema/prd-ledger.md`(台账模板)、根 README 的 `<!-- prd-stats:begin -->` … `<!-- prd-stats:end -->` 标记、`.agents/skills/sync-prd/SKILL.md` | 条件 |
 | `scripts/sync-test-index.py` | 再生成 `test_cases/_index.md`;**只写这一个文件**;数据真源 = 用例文档的元信息表;写模式幂等 | `"$PY" scripts/sync-test-index.py [--json] [--root DIR] [--check]`<br>写模式 = 不带 `--check` | 0 = 通过 / 已更新,1 = 违规(`--check` 发现差异),2 = 调用错误 / 环境错误;`test_cases/` 不存在 → 该层未启用 → 跳过并退 0 | `scripts/lib/commands.py`、`.github/workflows/spec-check.yml`「门禁」步骤、`.agents/skills/to-test-cases/prompts/step6-writing.md` | `schema/test_case.md`(元信息表)、`test_cases/_index.md` 的 `<!-- test-index:begin -->` … `<!-- test-index:end -->` 标记、`.agents/skills/to-test-cases/prompts/step6-writing.md` | 条件 |
+| `scripts/check-checklists.py` | 权威清单一致性:四份 `schema/*-checklist.md` 与 `schema/criteria.json` 的层判据集**逐字一致**(判据项 id 集合双向相等、「要求」列 == 判据 title、判定方由来源派生不可手改、GATE-* 形态与层码、脚本项引用的脚本真实存在、变更记录首行日期);**独立门禁**(不 import `scripts/lib/`),判据集只读 `schema/criteria.json`(不 glob `schema/*.json`) | `"$PY" scripts/check-checklists.py [--json] [--root DIR]` | 0 = 通过,1 = 存在违规,2 = 用法 / 环境错误(判据集缺失即退 2,不静默放行) | `scripts/lib/commands.py`(`GATE_SCRIPTS`)、`.github/workflows/spec-check.yml`「门禁」步骤、`scripts/tests/test_check_checklists.py` | `schema/criteria.json`(层判据集)、`schema/{prd,tech_design,plan,test_case}-checklist.md`(四份权威清单)、Round 5 契约 §7 C-19 | **是** |
+
+> **PRD 台账 / 规格统计块的回写义务(全文只此一处)** —— 仓内任何**新增 / 删除 / 改名** PRD / Tech Design / Plan / Test Case 制品的动作,都必须随后跑一次回写,把两处派生文件与实际制品对齐:
+> - `material/{YYYY-MM-DD}/PRDS.md`(PRD 台账;`material/` 层未启用时该文件不存在);
+> - 根 `README.md` 的 `<!-- prd-stats:begin -->` … `<!-- prd-stats:end -->` 统计块。
+>
+> 命令(相对**仓根**执行):`"$PY" scripts/sync-prd.py`(写模式)。`--check` 只核对不写;漂移时它会**逐条**打印该条漂移的修复命令 `修复: python scripts/sync-prd.py — <目标>`,门禁里的软失败(`exit 1`)行同样带这行命令 ⇒ 看到 `!` 行就直接复制该命令跑一次即可。统计块与台账是**两处不同的写入目标**,漂移原因不同、修复行也不同(不要混成一条)。
 
 ### 2.3 可选层(1)
 
@@ -77,17 +84,22 @@ scripts/
 |------|------|---------|--------|---------|-----------------|------|
 | `scripts/deep-scan.py` | `deep/` 理解底座的学习台账扫描器:扫描语料 → 算指纹 → 更新 `deep/INDEX.md` 的清单段;**不生成 `deep/topics/` 正文**,不改 `deep/` 以外的文件;指纹默认 head 模式(HEAD 提交树 blob sha1) | `"$PY" scripts/deep-scan.py --root <repo> --index <path> --quiet` | 0 = 通过,1 = 真实错误(台账无法写入 / 清单标记缺失或错序 / 参数错误),2 = 用法错误 | `.agents/skills/to-deep-understand/SKILL.md`、`.agents/skills/validate-spec/SKILL.md`、`WORKFLOW.md` | `deep/` 可选层的目录形状、`.agents/skills/to-deep-understand/SKILL.md` | 条件(只在启用 `deep/` 时) |
 
-### 2.4 库(7 —— 自身不单独执行,退出码由 `scripts/ssdctl.py` 统一成 0 / 1 / 2)
+### 2.4 库(12 —— 自身不单独执行,退出码由 `scripts/ssdctl.py` 统一成 0 / 1 / 2)
 
 | 路径 | 职责 | 谁调用它 | 改了要同步改哪里 |
 |------|------|---------|-----------------|
 | `scripts/lib/__init__.py` | 库包说明(模块清单),不导出符号 | `scripts/ssdctl.py` 的 import | 新增 / 删除 `scripts/lib/*.py` 模块时 |
 | `scripts/lib/artifacts.py` | 制品发现 + 状态块 / 复审块读写 + 稳定 ID(写入幂等替换) | `scripts/lib/commands.py`、`scripts/lib/dispatch.py`、`scripts/tests/*` | 实施契约 §3(状态块 / 复审块字段)、`schema/*.md` 的制品模板、`scripts/lib/commands.py` |
-| `scripts/lib/commands.py` | 6 个子命令的实现 + 常量 `GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则(1101 行,**本轮不拆分**,见 §6) | `scripts/ssdctl.py`、`scripts/tests/*` | 实施契约 §5(CLI 表面)、`scripts/ssdctl.py` 的参数定义、`scripts/tests/test_acceptance_rules.py`(旧形态残留检查) |
+| `scripts/lib/commands.py` | 12 个子命令的实现(6 个既有 + 6 个 `task` 任务派发)+ 常量 `GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则(1805 行,**不拆分**,见 §6) | `scripts/ssdctl.py`、`scripts/tests/*` | 实施契约 §5(CLI 表面)、Round 5 契约 §6.8、`scripts/ssdctl.py` 的参数定义、`scripts/tests/test_acceptance_rules.py`(旧形态残留检查) |
 | `scripts/lib/criteria.py` | 判据引擎:加载 `schema/criteria.json` 并实现 12 种 kind(kind 词表是封闭集合;加载失败抛 `CriteriaError` → 退出码 2) | `scripts/lib/commands.py`、`scripts/tests/test_kinds.py`、`scripts/tests/test_param_contract.py` | `schema/criteria.json`(数据)、`scripts/lib/commands.py` |
 | `scripts/lib/dispatch.py` | 调度谓词:上游解析 + 5 合取(`state_ok` ∧ `not_deprecated` ∧ `labels_ok` ∧ `upstream_ready` ∧ `layer_resolved`)+ 依赖许可三态;`upstream_ready` **只读制品内状态行** | `scripts/lib/commands.py`、`scripts/tests/test_dispatch.py` | 实施契约 §7(调度谓词)、`WORKFLOW.md` §13.2 |
 | `scripts/lib/paths.py` | 仓库根与判据文件路径解析(唯一环境变量例外:`SSDCTL_CRITERIA`) | `scripts/lib/commands.py`、`scripts/lib/criteria.py`、`scripts/lib/artifacts.py` | 仓根探测规则、`schema/criteria.json` 的位置约定 |
 | `scripts/lib/util.py` | 纯函数工具(时间戳 / 内容哈希 / `external:` 提取) | `scripts/lib/artifacts.py`、`scripts/lib/commands.py` | —— |
+| `scripts/lib/tasks.py` | 任务表解析(6 / 8 列)+ 任务状态机(5 态与合法前驱)+ 派发谓词 5 合取与派发单构造 | `scripts/lib/commands.py`、`scripts/tests/test_task_dispatch.py`、`scripts/tests/test_task_state.py` | Round 5 契约 §6.2–§6.4 / §6.9、接口冻结 §1、`scripts/lib/commands.py` |
+| `scripts/lib/brief.py` | 任务 brief 生成器(固定 7 段;严格变量 —— 未定义变量 ⇒ 报错并指名变量名,不产出半成品) | `scripts/lib/commands.py`、`scripts/tests/test_task_brief.py` | Round 5 契约 §6.6 / §6.10、接口冻结 §1 |
+| `scripts/lib/ledger.py` | attempt 账本(append-only JSONL)+ 已派 / 运行中视图重建 | `scripts/lib/commands.py`、`scripts/tests/test_task_ledger.py` | Round 5 契约 §6.7、接口冻结 §1 |
+| `scripts/lib/change_criteria.py` | per-Change 判据 id 空间的加载器:读 `schema/change-criteria.json`(与层判据集 `schema/criteria.json` **物理隔离**),按 `artifact` 过滤出某份 Plan 制品的 Change 判据;数据非法抛 `CriteriaError` ⇒ 上层退 2;**库模块,自身不单独执行**(退出码由调用方统一) | `scripts/lib/commands.py`(任务级机器腿)、`scripts/tests/test_change_criteria.py` | `schema/change-criteria.json`(数据)、Round 5 契约 §7 变更单 C-16、`scripts/lib/criteria.py`(kind 词表与求值路径) |
+| `scripts/lib/checklists.py` | 权威清单的人工行签署核对:解析四份 `schema/*-checklist.md`(头部 `适用路径` + 4 格清单条目),按**任务写集路径**派生清单作用域(D15),求作用域内「判定方=人工」的行与制品复审段 `> **已签清单人工行**:` 的差集并逐条指名;**库模块,自身不单独执行**(退出码由调用方统一) | `scripts/lib/commands.py`(人工腿第③项)、`scripts/tests/test_task_checklists.py` | 四份 `schema/*-checklist.md`(数据)、Round 5 契约 §6.11 人工腿 / §6.14 落地顺序 ⑧、`scripts/lib/artifacts.py`(复审段读取) |
 
 ### 2.5 验收(5 —— 其中 run-all-gates.sh 是 CI 的门禁入口)
 
@@ -99,23 +111,27 @@ scripts/
 | `scripts/acceptance/a17-e2e.sh` | A17 端到端验收:用 Symphony runner + DSH 后端跑一次真实 `WORKFLOW.md`,再对产物跑仓内门禁 | `bash scripts/acceptance/a17-e2e.sh [--dry-run-only]` | 0 = 通过,1 = 有失败,2 = 用法 / 环境错误 | 仓内无调用方(人工 / 端到端手动跑);`scripts/acceptance/clone-verify.sh` 只把它列进**排除清单**,不是调用 | ① 端到端步骤清单;② runner 位置口径(`$SYMPHONY_RUNNER` 覆盖,默认取本仓同级目录 `symphony-runner`;机器绑定路径已去掉) |
 | `scripts/acceptance/agent-first-acceptance.py` | 按实施契约 §10 的 A-1..A-10 逐条验收(Lead 自用) | `"$PY" scripts/acceptance/agent-first-acceptance.py [--write] [--keep]`<br>`--write` 会额外跑 `sync-prd` 写模式并检查 README / material 漂移(**会改文件,只应在所有 lane 结束后跑**) | 0 = 全部通过,1 = 有失败项,2 = 用法错误 | `scripts/acceptance/recheck.sh`、`scripts/tests/test_acceptance_rules.py` | 实施契约 §10 的 A-1..A-10 清单 |
 
-### 2.6 单测(16 —— unittest,`python -m unittest discover -s scripts/tests -t scripts/tests`)
+### 2.6 单测(34 个测试模块 + 1 个支撑文件 —— unittest,`python -m unittest discover -s scripts/tests -t scripts/tests`)
 
 | 路径 | 职责 | 谁调用它 |
 |------|------|---------|
 | `scripts/tests/_support.py` | 公共支撑:把 `scripts/` 放进 `sys.path`、搭临时仓、判据夹具(`fixtures/criteria.fixture.json`)、用 `sys.executable` 调 CLI | 全部 `scripts/tests/test_*.py` |
 | `scripts/tests/test_acceptance_rules.py` | 「旧命令形态残留」规则的判别性测试(旧 `decide` / `evidence` / `--decision` / `control/` 不得复活) | unittest discovery |
+| `scripts/tests/test_change_criteria.py` | per-Change 判据 id 空间的单元测试(加载与错误语义 / 注册表一致性 / regex 语义一律走 `scripts/lib/criteria.py` 的求值路径 + 红灯证明) | unittest discovery |
+| `scripts/tests/test_check_checklists.py` | `scripts/check-checklists.py` 的契约测试(自造夹具:判据项 id 越层、「要求」列与 title 不逐字相等、判定方手改、GATE-* 形态、清单缺失 = 违规、判据集缺失 = 退 2) | unittest discovery |
 | `scripts/tests/test_check_md_schema_port.py` | `scripts/check-md-schema.py` 的**端口等价**测试:corpus 契约(端口输出 == 仓内 golden)+ 差分(bash 原件在场时现场重跑)+ 变异自证 | unittest discovery |
 | `scripts/tests/test_check_naming_port.py` | `scripts/check-naming.py` 的**端口等价**测试(同上三件套) | unittest discovery |
 | `scripts/tests/test_check_repo_baseline_port.py` | `scripts/check-repo-baseline.py` 的**端口等价**测试(同上三件套) | unittest discovery |
 | `scripts/tests/test_check_traceability_port.py` | `scripts/check-traceability.py` 的**端口等价**测试(同上三件套) | unittest discovery |
 | `scripts/tests/test_dispatch.py` | 调度谓词 5 合取的正反两半用例 | unittest discovery |
+| `scripts/tests/test_drift_gates.py` | 漂移闸门(Round 8 / REQ-5):`schema/plan.md` 模板声明的机器消费字段 ↔ `scripts/lib/tasks.py` 解析器认识的字段、`AGENTS.md` §3.6 子命令全集 ↔ `scripts/ssdctl.py` 的 CLI 面(顶层 + `task` 子命令族,双向)、`WORKFLOW.md` §11.7 只指向 `AGENTS.md` §3.6 不复述清单(单源) | unittest discovery |
 | `scripts/tests/test_gate_json.py` | `gate --json` 的 JSON 契约测试(输出结构 + 退出码)—— **Lane A 本轮新增** | unittest discovery |
 | `scripts/tests/test_human_signature.py` | F9 R-2 / R-3:人工接入 = 制品内署名 + 同一条 `advance` | unittest discovery |
 | `scripts/tests/test_implemented_trio.py` | F6:三件套必须同时进入 `Implemented` | unittest discovery |
 | `scripts/tests/test_kinds.py` | 判据 12 种 kind 的正反两向 | unittest discovery |
 | `scripts/tests/test_md_schema_gate.py` | `scripts/check-md-schema.py` 的反证测试(**单进程 Python,不再依赖 bash** —— 端口带来的直接收益) | unittest discovery |
 | `scripts/tests/test_param_contract.py` | 判据参数契约反证(非法参数一律抛 `CriteriaError` → 退出码 2) | unittest discovery |
+| `scripts/tests/test_placeholder_scope.py` | 占位符判据的**作用域**(Round 10 · REQ-6):仓库标识写法(`{B}/src/x.py`、`{标识}/path`)不判成模板占位符、模板槽位(`{topic}`)仍被抓并指名行、显式 `params.regex` 路径行为不变、槽位集合只从 `schema/**` 模板 md 抽取且排除登记槽位 `{标识}`、抽不出集合时保守模式不静默放行、占位符规则只有一份实现 | unittest discovery |
 | `scripts/tests/test_repo_scope.py` | `scope=repo` 的跨层判据 | unittest discovery |
 | `scripts/tests/test_scripts_hygiene.py` | 脚本卫生检查(行尾 / 可执行位 / 引用完整性)—— **Lane A 本轮新增** | unittest discovery |
 | `scripts/tests/test_scripts_index.py` | **本索引**与三份入口文档的路径一致性断言(索引覆盖磁盘实况 / 索引无死路径 / 三处文档提到的每个路径都被索引覆盖) | unittest discovery |
@@ -123,6 +139,17 @@ scripts/
 | `scripts/tests/test_sync_prd_port.py` | `scripts/sync-prd.py` 的**端口等价**测试(同上三件套) | unittest discovery |
 | `scripts/tests/test_sync_test_index_port.py` | `scripts/sync-test-index.py` 的**端口等价**测试(同上三件套) | unittest discovery |
 | `scripts/tests/test_skills_layout.py` | 仓内 skill 目录的宿主可发现性断言(每个 skill 目录有 SKILL.md、front matter `name` == 目录名且唯一、`AGENTS.md` §3.7 清单 == 磁盘目录、旧目录名的**仓内相对路径形态**零残留) | unittest discovery |
+| `scripts/tests/test_task_dispatch.py` | 派发谓词 5 合取逐个 false 分支指名 + 派发单排序(按表行号)、并发上限只影响本轮、同一输入逐字节相同 | unittest discovery |
+| `scripts/tests/test_task_state.py` | 任务表解析(旧 6 列 / 新 8 列 / 遗留状态写法归一)+ 任务状态机的合法前驱与封闭词表 | unittest discovery |
+| `scripts/tests/test_task_brief.py` | brief 七段固定顺序、写集与禁写路径逐字呈现、严格变量(未定义变量被指名)、首次与续跑两形态 | unittest discovery |
+| `scripts/tests/test_task_ledger.py` | attempt 账本 append-only 与读回顺序、崩溃尾行容错、`baseline_files` 逐字往返(末位字段 + 默认值) | unittest discovery |
+| `scripts/tests/test_task_cli.py` | CLI 面契约:`task scan / list / dispatch-plan / brief / advance / verify` 的 JSON 形状与逐字节稳定、Done 三合取逐腿可证伪、越界检出与撤销后复绿 | unittest discovery |
+| `scripts/tests/test_task_checklists.py` | 权威清单人工行签署核对(契约 §6.11 人工腿第③项):清单解析 + 作用域派生 + 差集指名,`human:` 署名才算已签(`agent:` 不算);夹具全在临时目录 | unittest discovery |
+| `scripts/tests/test_task_done_integration.py` | Round 6「Plan 制品可验」集成测试:`task advance --to Done` 三合取在真实 Plan 制品副本上端到端(人工腿第②项逐条指名、覆盖边 ≠ 归属边、Done 只改状态格一格、越界腿指名越界文件、仓内零污染) | unittest discovery |
+| `scripts/tests/test_task_reverse_edge.py` | 契约 §6.13 P9/P10 反向边(`**对应单元用例**`)的机器校验:每个 Change 恰一条且等于正向 `**断言归属**`、每个有归属的用例恰被一个 Change 指向、编号 `V-n` ⇔ `Change #n` 对齐、坏值/孤儿归属逐条指名 `文件:行`;opt-in(0 条反向边)不阻断;挂载点 = `parse_task_table` ⇒ `task scan`/`advance`/`brief` 三路径共用 ⇒ 退出码 2 | unittest discovery |
+| `scripts/tests/test_task_bounds_paths.py` | 任务写集与工作区脏文件集**同一坐标系**:§1.1 仓库清单解析(永远含 A ⇒ 仓根)、`{标识}/路径` 写集解析与逐条错误指名(未知标识 / 绝对路径 / `..` 逃逸)、写集切分唯一实现、旧 attempt 行(混坐标 `baseline_files`)的候选根兼容 + 目录条目覆盖子树、claim 时刻内容指纹基线(claim 后改 ⇒ 点名 / 未再改 ⇒ 不点名)、越界腿的 `标识:仓相对路径` 命名形态 | unittest discovery |
+| `scripts/tests/test_task_script_scope.py` | 机器腿的**跨仓脚本项**与**类型/存量一致性**(Round 10 · REQ-5 / REQ-7 / REQ-11):`script:<id>@<标识>` 形态解析与非法例逐条指名(白名单仍约束脚本 id)、`schema/repo-scripts.json` 声明的取用与未声明时的指名清单(标识 + 脚本 id + 已知清单)、声明命令在该标识登记的本地路径(cwd)执行与退出码透传、「写集命中 scripts/** ⇒ 判据项集必须含 script:unit-tests」**按写集解析后落在哪个仓**判定、claim(`--to Doing`)时「类型=新增 ⇒ 目标文件在被实施仓必须不存在」的红/绿/红三向、未声明脚本 id ⇒ 机器腿红并指名(标识 + 脚本 id + 已知声明清单,且不回落成 A 仓单测)、命令失败时消息含 **实际 cwd** + 命令原文 + stdout/stderr 前 5 行 | unittest discovery |
+| `scripts/tests/test_task_write_set_split.py` | 一格多路径写集的**三处逐字一致**(Round 10 · REQ-4 check 改写 S-13):`task scan --json` 与 `task brief --json` 的 `write_set` 逐字相等(含被切开的每个路径)、写集元素按形态归一(`{标识}/x` → `标识:x`)后逐字出现在 `task verify --json` 的 `allowed_write_sets` 里 | unittest discovery |
 
 ### 2.7 夹具(2 组)
 
@@ -140,7 +167,7 @@ scripts/
 ## 3. 命令速查
 
 ```bash
-# 1. 全量门禁(CI 同款):7 个既有门禁 + 判据引擎
+# 1. 全量门禁(CI 同款):8 个既有门禁 + 判据引擎
 bash scripts/ssdctl.sh gate
 
 # 2. 全量门禁 + JSON 输出(已落地:顶层 5 个键 ok / failures / gates / criteria / artifacts)
@@ -173,6 +200,13 @@ PY="$(bash scripts/ssdctl.sh --python)"; "$PY" -m unittest discover -s scripts/t
 
 # 11. 门禁验收渲染层(消费第 2 条的 JSON,自带清单已删)
 bash scripts/acceptance/run-all-gates.sh
+
+# 12. 任务派发(Change 级):扫描 / 派发单 / brief / 状态格唯一写者 / 越界检出
+bash scripts/ssdctl.sh task scan [--plan <path>] [--json]
+bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
+bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
+bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
+bash scripts/ssdctl.sh task verify --plan <path> [--json]
 ```
 
 ## 4. 退出码约定
@@ -215,7 +249,7 @@ bash scripts/acceptance/run-all-gates.sh
 
 | 债 | 事实 | 本轮处理 |
 |----|------|---------|
-| `scripts/lib/commands.py` 单文件承担 6 个子命令 | 1101 行;`GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则与 6 个子命令实现都在一个文件 | **不拆** —— 超出「整理」范围;拆分前需要先给子命令定契约测试 |
+| `scripts/lib/commands.py` 单文件承担全部子命令 | 1805 行;`GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则与 12 个子命令实现(6 个既有 + 6 个 `task` 任务派发)都在一个文件 | **不拆** —— 超出「整理」范围;拆分前需要先给子命令定契约测试 |
 | `scripts/lib/criteria.py` 与 `schema/criteria.json` | 前者是**判据引擎**(983 行,实现 12 种 kind),后者是**判据数据** —— 是「引擎 + 数据」关系,**不是重复**,不合并 | 不动 |
 | `scripts/deep-scan.py` 只服务可选层 `deep/` | `deep/` 默认关闭,模板自身零实例,故该脚本平时不跑 | 保留;启用 `deep/` 的项目再启用它 |
 | 机器绑定路径 4 处 | 原先 `scripts/acceptance/a17-e2e.sh`(解释器)、`scripts/acceptance/clone-verify.sh`(克隆源与目标目录)、`scripts/acceptance/recheck.sh`(仓根)、`scripts/acceptance/run-all-gates.sh`(解释器候选)各写死本机路径 | **已清零**:仓根由脚本自身位置推导,runner 由环境变量或同级目录推导,解释器统一走 `bash scripts/ssdctl.sh --python` |
@@ -228,7 +262,7 @@ bash scripts/acceptance/run-all-gates.sh
 - **不负责判据内容**:判据的**数据**在 `schema/criteria.json`(唯一权威),**引擎**在 `scripts/lib/criteria.py`;
   脚本不新增、不改写判据语义。
 - **不替代契约**:`WORKFLOW.md` 才是状态与调度契约(什么时候跑、谁写、什么算通过);本文件只回答「有哪些脚本、怎么调、退出码是什么」。
-- **不引入新工具**:工具数**封顶 22**(顶层 10 + 库 7 + 验收 5;上限常量与断言在 `scripts/tests/test_scripts_index.py`);要超过这个数 = 工具面扩张,须在需求集里登记理由,而不是顺手再加一个脚本。
+- **不引入新工具**:工具数**封顶 28**(顶层 11 + 库 12 + 验收 5;上限常量与断言在 `scripts/tests/test_scripts_index.py`);要超过这个数 = 工具面扩张,须在需求集里登记理由,而不是顺手再加一个脚本。**22 → 25 的理由已登记**:Round 5 任务派发系统新增三个库模块 `scripts/lib/tasks.py` / `scripts/lib/brief.py` / `scripts/lib/ledger.py`(契约 §7 C-1 / C-6 / C-11,接口冻结 §3.6);顶层 10 与验收 5 不变。**25 → 27 的理由已登记**:Round 5 变更单 C-16 新增 per-Change 判据加载模块 `scripts/lib/change_criteria.py`(库 10 → 11);变更单 C-19 新增第 8 条仓级门禁 `scripts/check-checklists.py`(顶层 10 → 11)⇒ 合计 27。**27 → 28 的理由已登记**:变更单 C-15 的清单人工行模块 `scripts/lib/checklists.py`(库 11 → 12)⇒ 合计 28(顶层 11 + 库 12 + 验收 5)。
 
 ## 8. 本轮整理的净变化
 
@@ -265,3 +299,22 @@ bash scripts/acceptance/run-all-gates.sh
 - **验收脚本写回保持 LF**:`scripts/acceptance/agent-first-acceptance.py` 的 8 处 `write_text` 显式 `newline="\n"` —— Windows 默认会把仓内制品写成 CRLF,违反 `.gitattributes` 的 `* text=auto eol=lf`,并让验收脚本**不可重复执行**。
 - **阶段参数语义不变**:`--stage` 只对 `scripts/check-md-schema.py` 有效,其余门禁收到即 `exit 2`。
 - **已知偏差(已豁免,见需求集修订记录)**:行尾 **≥3 个连续 CR** 的形态下,端口比原件多报 4 条违规(方向是**更严**,不是漏判);该形态无任何仓内写路径可产生。
+
+### 8.4 本轮(Round 5 · 任务派发系统 · CLI 面)
+
+- **工具数 22 → 25**:库 7 → 10(新增 `scripts/lib/tasks.py` / `scripts/lib/brief.py` / `scripts/lib/ledger.py`);顶层 10 与验收 5 不变。理由登记在契约 §7 C-1 / C-6 / C-11 与接口冻结 §3.6。
+- **`scripts/ssdctl.py` 新增 `task` 二级子命令 6 个**:`scan` / `list` / `dispatch-plan` / `brief` / `advance` / `verify` ⇒ 子命令总数 6 → 12。命令清单的**唯一真源仍是 `AGENTS.md` §3.6**,本文件只留速查(§3 第 12 条)。
+- **状态格唯一写者**:`task advance` 是任务表「状态」格的**唯一**写入口 —— 原子替换该格、其余列与其它行逐字不动(原语 = `scripts/lib/artifacts.py` 的 `apply_task_state`);`task scan` / `list` / `dispatch-plan` / `brief` / `verify` **只读**。
+- **`--to Done` = 三合取**:机器腿(判据项集内 `criteria:` / `script:` 全绿 + 层门禁 exit 0)∩ 人工腿(制品 `## 复审 (Review)` 段由**人**署名 —— `agent:` 署名不算)∩ 未越界(实际改动文件 ⊆ 已派任务声明写集并集)。任一腿不满足 ⇒ 退出码非 0、**指名缺哪条腿**、**状态格不写**。
+- **attempt 账本**:`.swarm/runtime/tasks/attempts.jsonl`(gitignored、append-only)由 `scripts/lib/ledger.py` 存取;账本 `status` 词表 = `claimed|running|succeeded|failed`,与**任务状态机**(`Todo|Doing|Done|Blocked|Dropped`)是两个轴,不混用。
+- **`task` 系列不进 `GATE_SCRIPTS`**,理由:它是 Change 级的调度命令,不是制品格式门禁;**层门禁仍由 `gate` 承担**,两套门禁各留各的证据(`task verify` 只报越界,不跑层门禁)。
+
+### 8.5 本轮(Round 5 · C-19 · 权威清单一致性检查进门禁)
+
+- **门禁脚本数 7 → 8**:新增 `scripts/check-checklists.py`(第 8 条,顺序在 `sync-test-index --check` 之后);门禁清单真源仍是 `scripts/lib/commands.py` 的 `GATE_SCRIPTS`。
+- **工具数 25 → 28**:顶层 10 → 11(新增这条门禁脚本 `scripts/check-checklists.py`)、库 10 → 12(变更单 C-16 的 per-Change 判据加载模块 `scripts/lib/change_criteria.py` 与变更单 C-15 的清单人工行模块 `scripts/lib/checklists.py`,均与本轮并行落盘)、验收 5 不变。三条理由均登记在契约 §7(C-15 / C-16 / C-19),与 §7 的封顶数字一致。
+- **检查对象**:四份权威清单 `schema/{prd,tech_design,plan,test_case}-checklist.md` 与 `schema/criteria.json` 的层判据集**逐字一致** —— 判据项 id 集合双向相等、「要求」列 == 判据 title、判定方由来源派生(不可手改)、GATE-* 形态与层码、脚本项引用的脚本真实存在、变更记录首行日期形如 YYYY-MM-DD、四份清单判据项两两不相交且不得混入 repo 层判据。
+- **判据集只读 `schema/criteria.json`**:不 glob `schema/*.json`,免得把别的 json 误当判据集。
+- **退出码口径**:0 = 通过 / 1 = 存在违规 / 2 = 用法或环境错误(判据集缺失即退 2,**不静默放行**)。
+- **独立门禁**:不 import `scripts/lib/` 下的任何库(与 §2.2 的「独立门禁不反向依赖库」规则一致);`--stage` 收到即退 2(与阶段无关)。
+- **单测**:`scripts/tests/test_check_checklists.py` 用**自造夹具**(从判据集生成清单)证明判据有区分力 —— 判据项 id 越层、「要求」列与 title 不逐字相等、判定方手改、GATE-* 形态、清单缺失 = 违规、判据集缺失 = 退 2,都能让门禁转红并指名。

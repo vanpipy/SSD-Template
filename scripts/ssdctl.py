@@ -11,6 +11,15 @@
     python scripts/ssdctl.py queue <artifact> [--json]
     python scripts/ssdctl.py verify <artifact>
 
+    python scripts/ssdctl.py task scan [--plan <path>] [--json]
+    python scripts/ssdctl.py task list [--plan <path>] [--json]
+    python scripts/ssdctl.py task dispatch-plan <plan> [--max-concurrency N] [--json]
+    python scripts/ssdctl.py task brief <plan> <task_id> [--attempt N] [--json]
+    python scripts/ssdctl.py task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped>
+                                     [--actor agent:<id>|human:<name>] [--evidence <ref>]
+                                     [--attempt N] [--session <id>] [--dry-run]
+    python scripts/ssdctl.py task verify --plan <path> [--json]
+
 F9(单载体):仓内**没有控制平面**。状态与评审的唯一权威载体 = 制品本身;
 人与 agent 跑的是**同一条** `advance` —— 差异只在署名来源:
 agent 用 `--actor agent:<id>`(机器写复审块),人**先**在制品 `## 复审 (Review)`
@@ -70,6 +79,58 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="校验状态块/复审块是否自洽")
     verify.add_argument("artifact", help="制品路径(仓库相对)")
 
+    task = sub.add_parser("task", help="任务派发(Change 级;契约 §6.8 —— 任务状态机与层状态机是两个轴,不混用)")
+    task_sub = task.add_subparsers(dest="task_command", required=True, metavar="<task-command>")
+
+    # `task` 的 6 个子命令用字典驱动声明:顶层子命令表仍然只有 7 项
+    # (scan / criteria / gate / advance / queue / verify / task),与 scripts/ssdctl.sh
+    # 的用法块一一对应 —— scripts/tests/test_scripts_hygiene.py 按 `add_parser("名字")`
+    # 字面量抽取**顶层**子命令表,`task` 下的子命令不另立顶层条目。
+    task_parsers = {
+        name: task_sub.add_parser(name, help=help_text)
+        for name, help_text in (
+            ("scan", "列出任务表(写集/组/依赖/状态/可派发/理由)"),
+            ("list", "按行列出任务(写集 / 状态)"),
+            ("dispatch-plan", "生成本轮派发单(纯派生,不落盘)"),
+            ("brief", "渲染单个任务的下发简报"),
+            ("advance", "推进任务状态(状态格的唯一写入口)"),
+            ("verify", "检出超出声明写集的改动"),
+        )
+    }
+
+    task_scan = task_parsers["scan"]
+    task_scan.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
+    task_scan.add_argument("--json", action="store_true", help="输出 JSON")
+
+    task_list = task_parsers["list"]
+    task_list.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
+    task_list.add_argument("--json", action="store_true", help="输出 JSON")
+
+    task_dispatch = task_parsers["dispatch-plan"]
+    task_dispatch.add_argument("plan", help="Plan 制品路径(仓库相对)")
+    task_dispatch.add_argument("--max-concurrency", type=int, default=None, help="本轮最多取几个任务")
+    task_dispatch.add_argument("--json", action="store_true", help="输出 JSON")
+
+    task_brief = task_parsers["brief"]
+    task_brief.add_argument("plan", help="Plan 制品路径(仓库相对)")
+    task_brief.add_argument("task_id", help="任务 id")
+    task_brief.add_argument("--attempt", type=int, default=None, help="attempt 序号(缺省=下一个)")
+    task_brief.add_argument("--json", action="store_true", help="输出 JSON")
+
+    task_advance = task_parsers["advance"]
+    task_advance.add_argument("plan", help="Plan 制品路径(仓库相对)")
+    task_advance.add_argument("task_id", help="任务 id")
+    task_advance.add_argument("--to", required=True, help="目标状态:Todo/Doing/Done/Blocked/Dropped")
+    task_advance.add_argument("--actor", default=None, help="操作者(agent:<id> 或 human:<name>)")
+    task_advance.add_argument("--evidence", default=None, help="证据引用(--to Done 必填)")
+    task_advance.add_argument("--attempt", type=int, default=None, help="attempt 序号")
+    task_advance.add_argument("--session", default=None, help="会话 id(记进 attempt 账本)")
+    task_advance.add_argument("--dry-run", action="store_true", help="只校验并打印计划,不写任何文件")
+
+    task_verify = task_parsers["verify"]
+    task_verify.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
+    task_verify.add_argument("--json", action="store_true", help="输出 JSON")
+
     return parser
 
 
@@ -96,14 +157,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     root = find_repo_root()
-    handler = {
-        "scan": commands.cmd_scan,
-        "criteria": commands.cmd_criteria,
-        "gate": commands.cmd_gate,
-        "advance": commands.cmd_advance,
-        "queue": commands.cmd_queue,
-        "verify": commands.cmd_verify,
-    }[args.command]
+    if args.command == "task":
+        handler = {
+            "scan": commands.cmd_task_scan,
+            "list": commands.cmd_task_list,
+            "dispatch-plan": commands.cmd_task_dispatch_plan,
+            "brief": commands.cmd_task_brief,
+            "advance": commands.cmd_task_advance,
+            "verify": commands.cmd_task_verify,
+        }[args.task_command]
+    else:
+        handler = {
+            "scan": commands.cmd_scan,
+            "criteria": commands.cmd_criteria,
+            "gate": commands.cmd_gate,
+            "advance": commands.cmd_advance,
+            "queue": commands.cmd_queue,
+            "verify": commands.cmd_verify,
+        }[args.command]
     try:
         return handler(root, args)
     except UsageError as exc:

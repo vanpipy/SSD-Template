@@ -7,7 +7,7 @@
 1. 索引覆盖磁盘实况:每个非夹具脚本文件都在索引里出现(按**磁盘实况**遍历,不信 git);
 2. 索引里提到的每个 `scripts/...` 路径都真实存在(索引不得留「已不存在的脚本路径」);
 3. 三份入口文档里提到的每个 `scripts/...` 路径都真实存在,**且**都被索引覆盖;
-4. 索引至少包含关键入口(顶层 2 + 门禁 7 + `scripts/acceptance/run-all-gates.sh`)。
+4. 索引至少包含关键入口(顶层 2 + 门禁 8 + `scripts/acceptance/run-all-gates.sh`)。
 
 红灯证明:把索引复制到临时文件、删掉其中一行(设置环境变量 `SSDCTL_INDEX_PATH`
 指向该副本),本模块的断言 1 与断言 3 必然转红 —— 证明这些断言不是恒真的。
@@ -60,7 +60,16 @@ KEY_ENTRIES = (
 #: 工具数上限(需求集 R-4)。计数口径:`scripts/` 下的 `.sh` / `.py`,
 #: **排除** `scripts/tests/**`(单测不是工具)、`scripts/README.md`、`__pycache__`。
 #: 提高这个上限 = 工具面扩张 —— 必须在需求集里登记理由。
-TOOL_COUNT_CAP = 22
+#: 22 → 25:Round 5 任务派发系统新增三个库模块 `tasks.py` / `brief.py` / `ledger.py`
+#: (契约 §7 C-1 / C-6 / C-11;接口冻结 §3.6)。
+#: 25 → 26:Round 5 变更单 C-16 新增 per-Change 判据加载模块 `change_criteria.py`
+#: (契约 §7 变更单 C-16:任务级机器腿 `task advance --to Done` 的内容来源;
+#: 判据集物理隔离在 `schema/change-criteria.json`, 不进层判据集)。
+#: 26 → 27:Round 5 变更单 C-19 新增第 8 条仓级门禁 `scripts/check-checklists.py`
+#: (顶层 10 → 11;契约 §7 变更单 C-19:四份权威清单与 `schema/criteria.json` 的一致性检查)。
+#: 27 → 28:Round 5 变更单 C-15 新增清单人工行模块 `scripts/lib/checklists.py`
+#: (库 11 → 12;契约 §6.14 落地顺序 ⑧:权威清单人工行的作用域派生与未签差集指名)。
+TOOL_COUNT_CAP = 28
 
 
 def read_text(path: Path) -> str:
@@ -204,7 +213,7 @@ class ScriptsIndexTest(unittest.TestCase):
             "工具数超过上限(提高上限必须在需求集里登记理由):\n  " + "\n  ".join(tools),
         )
         self.assertEqual(
-            {"scripts/": 10, "scripts/lib/": 7, "scripts/acceptance/": 5},
+            {"scripts/": 11, "scripts/lib/": 12, "scripts/acceptance/": 5},
             breakdown,
             "工具数分层基线变了 —— 请同步需求集里的基线数字",
         )

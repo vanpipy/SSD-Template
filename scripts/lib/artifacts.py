@@ -513,3 +513,91 @@ def id_pattern_matches(pattern: str, value: str) -> bool:
         return re.search(pattern, value) is not None
     except re.error:
         return False
+
+
+# ------------------------------------------------------------ 任务表状态格(Round 5 · 契约 §6.8)
+#
+# 任务表「状态」列的**唯一**写入口是 `ssdctl task advance`;
+# 写入是**原子单元格替换**:只改「状态」列那一个单元格,其余列 / 其余行逐字保留。
+#
+# 冻结 §3.1:仓内**没有通用 markdown 表格行→列切分器**
+# (`artifacts.read_table_fields` 的 `_TABLE_FIELD_RE` 要求粗体键名,切不了普通任务表),
+# 所以这里的切分器与 `lib/tasks.py` 的那一份**互不共享**(三处各写各的,谁也不依赖谁)。
+
+
+def _split_table_row(line: str) -> tuple[list[str], str, str] | None:
+    """把一行 markdown 表格行切成单元格;返回 (单元格列表, 行首, 行尾)。
+
+    单元格保留原始内边距(空格),重写时逐字还原 —— 契约 §6.8 要求其余列逐字不变。
+    非表格行返回 None。
+    """
+    stripped = line.strip()
+    if not stripped.startswith("|") or not stripped.endswith("|"):
+        return None
+    start = line.index("|")
+    end = line.rindex("|")
+    head = line[:start]
+    tail = line[end + 1 :]
+    cells = re.split(r"(?<!\\)\|", line[start + 1 : end])
+    return cells, head, tail
+
+
+def _task_state_column(cells: list[str]) -> int | None:
+    """若该行是任务表表头,返回「状态」列下标;否则 None。
+
+    任务表表头 = 「#」+「文件路径」+「状态」(6 列旧表与 8 列新表都命中)。
+    """
+    values = [cell.strip() for cell in cells]
+    if not values or values[0] != "#":
+        return None
+    if "文件路径" not in values or "状态" not in values:
+        return None
+    return values.index("状态")
+
+
+def render_task_state(state: str) -> str:
+    """渲染任务表「状态」列的单元格文本(契约 §6.2 的任务状态 token)。
+
+    本函数**不校验状态词表** —— 词表的唯一真源是 `lib/tasks.py` 的 `TASK_STATES`,
+    由调用方(`scripts/lib/commands.py`)先校验,这里只负责渲染。
+    """
+    value = state.strip()
+    if not value:
+        raise ValueError("任务状态不能为空")
+    if "|" in value:
+        raise ValueError(f"任务状态不能含表格分隔符: {value!r}")
+    return value
+
+
+def apply_task_state(text: str, *, row_no: int, state: str) -> str:
+    """把任务表第 `row_no` 行的「状态」单元格原子替换成 `state`。
+
+    只改一个单元格:行首 / 行尾 / 其它列 / 其它行 / 其它表格一律逐字不动。
+    找不到任务表或该行 ⇒ ValueError(调用方转成非 0 退出码)。
+    """
+    value = render_task_state(state)
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        parsed = _split_table_row(line)
+        if parsed is None:
+            continue
+        column = _task_state_column(parsed[0])
+        if column is None:
+            continue
+        for offset in range(index + 1, len(lines)):
+            row = _split_table_row(lines[offset])
+            if row is None:
+                break
+            row_cells, head, tail = row
+            if len(row_cells) <= column:
+                break
+            if row_cells[0].strip() != str(row_no):
+                continue
+            old = row_cells[column]
+            lead = old[: len(old) - len(old.lstrip())]
+            trail = old[len(old.rstrip()) :]
+            row_cells[column] = f"{lead}{value}{trail}"
+            lines[offset] = f"{head}|" + "|".join(row_cells) + f"|{tail}"
+            return "".join(lines)
+        break
+    raise ValueError(f"任务表里找不到第 {row_no} 行")

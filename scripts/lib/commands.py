@@ -20,27 +20,37 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import hashlib
 from datetime import datetime
 from pathlib import Path
 
+from . import brief as brief_mod
+from . import change_criteria as change_criteria_mod
+from . import checklists as checklists_mod
+from . import ledger as ledger_mod
+from . import tasks as tasks_mod
 from . import util
 from .artifacts import (
     REVIEW_HEADING_KEY,
     Artifact,
     apply_review_block,
     apply_status_block,
+    apply_task_state,
     discover_artifacts,
     known_issue_ids,
     known_issue_shape_problems,
     parse_basis,
     parse_review,
     parse_status,
+    read_quote_fields,
     render_review_block,
     render_status_block,
     section_span,
+    split_lines,
 )
 from .criteria import (
     CriteriaError,
@@ -54,7 +64,8 @@ from .criteria import (
     load_criteria,
 )
 from .dispatch import Dispatch, evaluate_dispatch, resolve_upstream
-from .paths import criteria_path, find_repo_root, relative_to_root
+from .paths import RepoSpec, RepoSpecError, criteria_path, find_repo_root, relative_to_root
+from . import paths as paths_mod
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -70,6 +81,7 @@ GATE_SCRIPTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("scripts/check-doc-links.py", ()),
     ("scripts/sync-prd.py", ("--check",)),
     ("scripts/sync-test-index.py", ("--check",)),
+    ("scripts/check-checklists.py", ()),
 )
 
 # `sync-*.py --check` 的退出码 1 表示「台账有待办行」,属工作状态而非违规(与 CI 一致)
@@ -1194,4 +1206,1339 @@ def cmd_verify(root: Path, args) -> int:
             print(f"    - {problem}", file=sys.stderr)
         return EXIT_FAIL
     print(f"✓ {artifact.rel} 一致(状态 {status.state})")
+    return EXIT_OK
+
+
+# ------------------------------------------------------------ 任务派发(Round 5 · 契约 §6)
+#
+# 两个状态轴,不得混用(契约 §6.2):
+#   任务状态机 = Todo | Doing | Done | Blocked | Dropped  —— 本节;真源 `lib/tasks.py` 的 TASK_STATES
+#   层状态机   = Draft | Ready | Implemented | Deprecated —— 真源 `lib/artifacts.py` 的 STATES
+#
+# 任务表「状态」列的**唯一**写入口 = `ssdctl task advance`(契约 §6.8)。
+# 写其它东西(派发、回收、续跑)不在本轮实现范围(冻结 §3.7)。
+
+TASK_GATE_CMD = "bash scripts/ssdctl.sh gate"
+TASK_UNIT_TEST_CMD = "python -m unittest discover -s scripts/tests -t scripts/tests"
+TASK_ACTOR_RE = re.compile(r"^(agent:[A-Za-z0-9._-]+|human:[A-Za-z0-9._-]+)$")
+TASK_LEDGER_STATUS = {
+    "Doing": "claimed",
+    "Done": "succeeded",
+    "Blocked": "failed",
+    "Dropped": "failed",
+}
+
+
+def _task_plan_file(root: Path, raw: str | None) -> Path:
+    """定位任务表所在的 Plan 制品。`--plan` 缺省时取仓内唯一的 Plan。"""
+    if raw:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        if not candidate.is_file():
+            raise UsageError(f"找不到 Plan 制品: {raw}")
+        return candidate
+    plans = [item for item in discover_artifacts(root) if item.layer == "plan"]
+    if not plans:
+        raise UsageError("仓内没有 Plan 制品;用 --plan <path> 指定")
+    if len(plans) > 1:
+        listed = ", ".join(item.rel for item in plans)
+        raise UsageError(f"仓内有多个 Plan 制品,请用 --plan 指定: {listed}")
+    return plans[0].entry
+
+
+def _task_read_plan(root: Path, plan: Path) -> tuple[str, str]:
+    """读 Plan 制品原文与仓内相对路径(按字节读,行尾逐字保留)。"""
+    rel = relative_to_root(plan, root)
+    try:
+        raw = plan.read_bytes()
+    except OSError as exc:
+        raise UsageError(f"Plan 制品不可读: {rel} ({exc})") from exc
+    try:
+        return raw.decode("utf-8"), rel
+    except UnicodeDecodeError as exc:
+        raise UsageError(f"Plan 制品不是 UTF-8: {rel} ({exc})") from exc
+
+
+def _task_records(text: str, rel: str):
+    """解析任务表(6 列旧表与 8 列新表都吃)。
+
+    附带 B-21 的**覆盖自洽核对**:任务表「验证」列里的每个 `V-n` 覆盖引用,
+    必须落在该用例的 `**覆盖变更**` 区间内(冻结 §3.4 / 契约 §8 B-21)。
+    不自洽 ⇒ UsageError,消息指名任务、`V-n` 与该用例的覆盖区间。
+    `task scan` / `task advance` / `task brief` 都走这里 ⇒ 两条路径一起失败。
+    """
+    try:
+        records = tasks_mod.parse_task_table(text, plan_path=rel)
+    except tasks_mod.TaskError as exc:
+        problems = getattr(exc, "problems", None) or [str(exc)]
+        raise UsageError("; ".join(str(item) for item in problems)) from exc
+    try:
+        cases = tasks_mod.parse_cases(text)
+    except tasks_mod.TaskError as exc:
+        problems = getattr(exc, "problems", None) or [str(exc)]
+        raise UsageError("; ".join(str(item) for item in problems)) from exc
+    problems = []
+    for record in records:
+        try:
+            tasks_mod.resolve_covering_cases(record, cases)
+        except tasks_mod.TaskError as exc:
+            problems.extend(getattr(exc, "problems", None) or [str(exc)])
+    if problems:
+        raise UsageError("; ".join(str(item) for item in problems))
+    return records
+
+
+def _task_layer_state(text: str, rel: str) -> str:
+    """Plan 制品的层状态(层状态机那一轴)。"""
+    status = parse_status(text, rel)
+    return (getattr(status, "state", "") or "").strip()
+
+
+def _task_write_set(record) -> tuple[str, ...]:
+    """写集 = 任务表「文件路径」列(契约 §6.3);切分口径委派 `tasks.split_write_set`。"""
+    return tasks_mod.split_write_set(record.file_path or "")
+
+
+def _task_find(records, task_id: str):
+    wanted = (task_id or "").strip()
+    for record in records:
+        if record.task_id == wanted:
+            return record
+    known = ", ".join(record.task_id for record in records)
+    raise UsageError(f"未知任务 id: {wanted!r};本 Plan 的任务 id: {known or '(无)'}")
+
+
+def _task_attempts(root: Path):
+    """读 attempt 账本(契约 §6.7);账本不存在 = 还没有记录。"""
+    path = ledger_mod.ledger_path(root)
+    if not path.is_file():
+        return ()
+    try:
+        return ledger_mod.read_attempts(root)
+    except ledger_mod.LedgerError as exc:
+        raise UsageError(f"attempt 账本不可读: {path} ({exc})") from exc
+
+
+def _task_next_attempt(root: Path, task_id: str) -> int | None:
+    """下一条 attempt 账本行的序号:第 1 行 `null`,第 2 行 `1`,第 3 行 `2`……(契约 §6.7)。
+
+    序号按**该任务的账本行序**递增:已写行数 = 下一个序号(0 行 ⇒ `null`)。
+    注意:不能用「已有非空 attempt 的最大值 + 1」——首行的 `null` 不可见,
+    那样第二次派发又会拿到 `null`(序号不递增)。
+    """
+    rows = sum(1 for item in _task_attempts(root) if item.task_id == task_id)
+    return None if rows == 0 else rows
+
+
+def _task_dispatched_ids(root: Path, records) -> set[str]:
+    """已派任务 = 状态已是 Doing / Done 的任务 ∪ 账本里未终结 attempt 的任务。"""
+    ids = {record.task_id for record in records if record.state in ("Doing", "Done")}
+    claimed, running = ledger_mod.rebuild_views(_task_attempts(root))
+    return ids | set(claimed) | set(running)
+
+
+def _task_abs(path: Path) -> str:
+    """绝对路径的规范化正斜杠形态(坐标系里路径的唯一表示)。"""
+    return Path(os.path.normpath(os.path.abspath(str(path)))).as_posix()
+
+
+def _task_warn(message: str) -> None:
+    """指名告警(采集类问题:不静默当空集)。"""
+    print(f"⚠ {message}", file=sys.stderr)
+
+
+def _task_repo_specs(root: Path) -> tuple[RepoSpec, ...]:
+    """§1.1 登记的仓库(永远含 A ⇒ 仓根);清单不可解析时退回 A 行并告警。"""
+    try:
+        return paths_mod.repo_specs(root)
+    except RepoSpecError as exc:  # pragma: no cover - repo_specs 本身不抛
+        _task_warn(f"§1.1 仓库清单不可解析,本轮只按 A 仓采集: {exc}")
+        return (RepoSpec("A", Path(os.path.abspath(str(root)))),)
+
+
+def _task_git_root(local: Path) -> Path | None:
+    """一个目录所在 git 仓的根;不是 git 仓 / git 不可用 ⇒ None。"""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(local), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    text = completed.stdout.strip()
+    return Path(text) if text else None
+
+
+def _task_status_paths(payload: str) -> list[str]:
+    """`git status --porcelain -z` 的输出 ⇒ 路径列表(重命名 / 复制取新路径)。"""
+    entries = payload.split("\0")
+    paths: list[str] = []
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if not entry:
+            continue
+        if entry[:1] in ("R", "C"):
+            index += 1  # 重命名 / 复制:下一个条目是旧路径
+        path = entry[3:].strip()
+        if path:
+            paths.append(path.replace("\\", "/"))
+    return paths
+
+
+def _task_repo_dirty(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """逐仓采集脏文件(绝对路径)+ 采集告警(R10-D3)。
+
+    每个 §1.1 登记仓在自己的 git 根里采集 `git status --porcelain -z -uall`
+    (`-uall` 把未跟踪目录展开成逐文件条目);某仓不存在 / 不是 git 仓 /
+    采集失败 ⇒ 记**指名告警**,不静默当空集。
+
+    **嵌套仓的目录条目跳过**(R11-D1):登记仓若自带 `.git`(本地路径就是自己的
+    git 根),父仓的 `git status` **不会进入它**,只报一个目录条目(如 `?? sdd/`);
+    该条目不是父仓的文件级改动(父仓压根看不到嵌套仓内部),嵌套仓自己的改动
+    由该仓自己的采集逐文件给出 ⇒ 跳过它,避免把整个嵌套仓误判成越界改动。
+    未登记的嵌套目录**不跳过**(那是仓外物,仍要能被发现)。
+    """
+    specs = _task_repo_specs(root)
+    git_roots: list[tuple[RepoSpec, Path | None]] = []
+    for spec in specs:
+        local = spec.local_path
+        if not local.exists():
+            git_roots.append((spec, None))
+            continue
+        git_roots.append((spec, _task_git_root(local)))
+    nested: set[str] = set()
+    for spec, git_root in git_roots:
+        if git_root is not None and _task_abs(git_root) == _task_abs(spec.local_path):
+            nested.add(_task_abs(spec.local_path))
+    collected: set[str] = set()
+    warnings: list[str] = []
+    for spec, git_root in git_roots:
+        local = spec.local_path
+        if not local.exists():
+            warnings.append(f"仓库 {spec.id} 的本地路径不存在,脏文件未采集: {local}")
+            continue
+        if git_root is None:
+            warnings.append(
+                f"仓库 {spec.id} 的本地路径不是 git 仓或 git 不可用,脏文件未采集: {local}"
+            )
+            continue
+        prefix = ""
+        try:
+            prefix = local.resolve().relative_to(git_root.resolve()).as_posix()
+        except ValueError:
+            prefix = ""
+        command = ["git", "-C", str(git_root), "status", "--porcelain", "-z", "-uall"]
+        if prefix:
+            command += ["--", prefix]
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            warnings.append(f"仓库 {spec.id} 的脏文件采集失败: {local} ({exc})")
+            continue
+        if completed.returncode != 0:
+            warnings.append(
+                f"仓库 {spec.id} 的脏文件采集失败(git 退出码 {completed.returncode}): {local}"
+            )
+            continue
+        for relative in _task_status_paths(completed.stdout):
+            absolute = _task_abs(git_root / relative)
+            if absolute in nested:
+                continue  # 嵌套仓目录条目:由该仓自己的采集负责(R11-D1)
+            collected.add(absolute)
+    return tuple(sorted(collected)), tuple(warnings)
+
+
+def _task_dirty_files_with_warnings(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """工作区当前脏文件集(**绝对路径**)+ 采集告警(逐条指名,R10-E7)。
+
+    逐仓采集(§1.1 / R10-D3):每个登记仓在自己的 git 根里采集,未跟踪目录
+    展开成逐文件条目;某仓不可用 / 不是 git 仓 / 采集失败 ⇒ 记**指名告警**,
+    **不静默当空集**。
+
+    需要把告警带进**机器可读通道**(JSON payload)的调用方用本函数;
+    只打 stderr 的调用方用 `_task_dirty_files`。
+    """
+    return _task_repo_dirty(root)
+
+
+def _task_dirty_files(root: Path, warnings: list[str] | None = None) -> tuple[str, ...]:
+    """工作区当前脏文件集:**绝对路径**(正斜杠 / 已排序去重)。
+
+    采集告警打到 stderr;`warnings` 非空时**同时**把逐条告警收进该列表
+    (供需要机器可读通道的调用方用,见 `cmd_task_verify` 的 `warnings` payload 键)。
+    """
+    dirty, collected = _task_dirty_files_with_warnings(root)
+    for warning in collected:
+        _task_warn(f"脏文件采集告警: {warning}")
+        if warnings is not None:
+            warnings.append(warning)
+    return dirty
+
+
+def _task_legacy_candidates(root: Path, entry: str) -> list[Path]:
+    """旧基线条目的候选绝对路径(候选根解析 + 存在即保留)。
+
+    旧账本行的 `baseline_files` 是**混坐标系**(仓根相对 / git 仓根相对 /
+    外部仓根相对),因此逐个候选根试,只保留磁盘上真实存在的候选。
+    候选根 = 仓根 + 每个 §1.1 登记仓的 git 根 + 每个登记仓的本地路径。
+    """
+    text = (entry or "").strip().replace("\\", "/")
+    if not text:
+        return []
+    raw = Path(text)
+    if raw.is_absolute():
+        return [raw] if raw.exists() else []
+    text = text.rstrip("/")
+    roots: list[Path] = [Path(os.path.abspath(str(root)))]
+    for spec in _task_repo_specs(root):
+        roots.append(spec.local_path)
+        git_root = _task_git_root(spec.local_path)
+        if git_root is not None:
+            roots.append(git_root)
+    seen: set[str] = set()
+    candidates: list[Path] = []
+    for candidate_root in roots:
+        candidate = candidate_root / text
+        key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        if candidate.exists():
+            candidates.append(candidate)
+    return candidates
+
+
+def _task_file_digest(path: Path) -> str | None:
+    """文件内容 sha256;读不到 ⇒ None。"""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _task_baseline_state(
+    root: Path, records
+) -> tuple[set[str], tuple[str, ...], dict[str, str | None]]:
+    """基线三件套:精确覆盖的绝对路径 / 覆盖子树的目录前缀 / 内容指纹表。
+
+    - **新 attempt 行**(写了 `baseline_paths`):绝对路径精确覆盖 + `baseline_digests` 指纹;
+    - **旧 attempt 行**(只有 `baseline_files`):按「候选根解析 + 存在即保留」解释,
+      条目若指向**目录** ⇒ 覆盖其子树(前缀覆盖)(Lead 追加要求 / IF-4 兼容分支)。
+    """
+    ids = {record.task_id for record in records}
+    exact: set[str] = set()
+    prefixes: set[str] = set()
+    digests: dict[str, str | None] = {}
+    legacy: list[str] = []
+    for item in _task_attempts(root):
+        if item.task_id not in ids:
+            continue
+        if item.baseline_paths:
+            for path in item.baseline_paths:
+                exact.add(_task_abs(Path(path)))
+            for path, digest in (item.baseline_digests or {}).items():
+                digests[_task_abs(Path(path))] = digest
+        else:
+            legacy.extend(item.baseline_files or ())
+    for entry in legacy:
+        for candidate in _task_legacy_candidates(root, entry):
+            if candidate.is_dir():
+                prefixes.add(_task_abs(candidate))
+            else:
+                exact.add(_task_abs(candidate))
+    return exact, tuple(sorted(prefixes)), digests
+
+
+def _task_changed_paths(root: Path, records, dirty: tuple[str, ...]) -> list[str]:
+    """本轮实际改动 = 脏文件 − 基线覆盖。
+
+    基线覆盖但**内容指纹变了**的文件仍算本轮改动(REQ-3 / F12):早于 claim
+    的改动不得永久免检,claim 之后的改动必须被点名。
+    """
+    exact, prefixes, digests = _task_baseline_state(root, records)
+    changed: list[str] = []
+    for raw in dirty:
+        path = Path(raw)
+        if not path.is_absolute():
+            path = Path(root) / path
+        key = _task_abs(path)
+        covered = key in exact or any(key.startswith(prefix + "/") for prefix in prefixes)
+        if not covered:
+            changed.append(key)
+            continue
+        recorded = digests.get(key)
+        if recorded is None:
+            continue  # 无指纹信息(旧账本行 / 当时读不到)⇒ 维持旧语义
+        if _task_file_digest(Path(key)) != recorded:
+            changed.append(key)
+    return sorted(changed)
+
+
+def _task_baseline_files(root: Path, records) -> set[str]:
+    """基线 = 本 Plan 各任务的 attempt 记录里记下的脏文件集并集(D16 基线口径,旧形态)。"""
+    ids = {record.task_id for record in records}
+    baseline: set[str] = set()
+    for item in _task_attempts(root):
+        if item.task_id in ids:
+            baseline.update(item.baseline_files or ())
+    return baseline
+
+
+def _task_repo_local(root: Path, repo_id: str) -> Path:
+    """某个登记仓的本地路径(未知标识 ⇒ 仓根)。"""
+    for spec in _task_repo_specs(root):
+        if spec.id == repo_id:
+            return spec.local_path
+    return Path(os.path.abspath(str(root)))
+
+
+def _task_allowed_write_paths(root: Path, records, extra=()) -> set[str]:
+    """已派任务声明写集 → 绝对路径集合(与脏文件集同一坐标系,R10-D2)。
+
+    `{标识}/路径` 按 §1.1 解析到该仓本地路径;无花括号前缀的路径归 A 仓。
+    解析不出来的写集按原样忽略并**告警**(越界腿会把它点名,不静默放过)。
+    """
+    allowed: set[str] = set()
+    for spec_text in sorted(_task_allowed_write_sets(root, records, extra)):
+        try:
+            repo_id, relative = paths_mod.resolve_write_spec(root, spec_text)
+        except RepoSpecError as exc:
+            _task_warn(f"写集路径无法解析,按原样忽略(会被越界腿点名): {exc}")
+            continue
+        allowed.add(_task_abs(_task_repo_local(root, repo_id) / relative))
+    return allowed
+
+
+def _task_display_path(root: Path, path: str) -> str:
+    """越界路径的显示形态:`标识:仓相对路径`(A 仓文件写 `A:scripts/lib/x.py`)。"""
+    target = Path(path)
+    specs = sorted(
+        _task_repo_specs(root), key=lambda item: len(str(item.local_path)), reverse=True
+    )
+    for spec in specs:
+        try:
+            relative = target.relative_to(spec.local_path)
+        except ValueError:
+            continue
+        return f"{spec.id}:{relative.as_posix()}"
+    return target.as_posix()
+
+
+def _task_allowed_write_sets(root: Path, records, extra=()) -> set[str]:
+    """允许写集(**声明形态**,未经路径解析)= 已派任务声明写集的并集 ∪ `extra` 里各任务记录的声明写集。
+
+    - **已派任务** = 状态 ∈ {Doing, Done} 的任务 ∪ 账本里未终结的 attempt(`_task_dispatched_ids`)。
+    - `extra` = 调用方额外并入的**任务记录**(越界腿 `_task_bounds_leg` 传的是当前正在推进的那条任务记录),
+      **不是** claim 时的基线脏文件集;参数名保持 `extra` 是因为既有单测按名传参
+      (`scripts/tests/test_task_bounds_paths.py` 里有 `extra=` 调用点)。
+    - **claim 时的基线脏文件集不进本集合**:它在 `_task_changed_paths` 里先从「当前脏文件集」里被减去
+      (基线项与「当前脏 − 基线」不相交)⇒ 把基线并进允许写集**不改变判定结果**。
+      判据侧的口径(契约 S-14「已派写集并集 ∪ claim 时基线脏文件集」)在 `cmd_task_verify` 的
+      `allowed_write_sets` payload 里给出:已派写集取**归一形态**(`{标识}/x` → `标识:x`),
+      基线脏文件集取 `标识:…` 形态。
+    """
+    dispatched = _task_dispatched_ids(root, records)
+    allowed: set[str] = set()
+    for record in records:
+        if record.task_id in dispatched:
+            allowed.update(_task_write_set(record))
+    for record in extra:
+        allowed.update(_task_write_set(record))
+    return allowed
+
+
+def _task_normalize_write_spec(spec_text: str) -> str:
+    """写集条目 → 展示形态(`{标识}/x` → `标识:x`;其余原样)。
+
+    判据侧的归一规则(契约 S-13):只有带 `{标识}` 前缀的条目才换形态,
+    无前缀的普通路径保持逐字不变。
+    """
+    text = (spec_text or "").strip()
+    if text.startswith("{") and "}" in text:
+        repo_id, _, rest = text[1:].partition("}")
+        rest = rest.lstrip("/")
+        if repo_id and rest:
+            return f"{repo_id}:{rest}"
+    return text
+
+
+def _task_link_target(value: str) -> str:
+    match = re.search(r"\]\(([^)]+)\)", value)
+    return match.group(1).strip() if match else value.strip()
+
+
+def _task_upstream_refs(text: str, rel: str) -> tuple[str, ...]:
+    """上游引用 = Plan 状态块里的「来源 Tech Design」/「来源 PRD」。"""
+    fields = read_quote_fields(split_lines(text), rel)
+    refs: list[str] = []
+    for key in ("来源 Tech Design", "来源 PRD"):
+        hit = fields.get(key)
+        if hit is not None and hit.value:
+            refs.append(_task_link_target(hit.value))
+    return tuple(refs)
+
+
+def _task_change_prose(text: str, row_no: int) -> str:
+    """取 `### Change #N` 小节的散文要求(变更描述 / 策略约束)。"""
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        match = re.match(r"^#{2,4}\s*Change\s*#(\d+)\s*[:：]", line.strip())
+        if match and int(match.group(1)) == row_no:
+            start = index
+            break
+    if start is None:
+        return ""
+    collected: list[str] = []
+    for line in lines[start + 1 :]:
+        if re.match(r"^#{2,4}\s", line.strip()):
+            break
+        collected.append(line)
+    return "\n".join(collected)
+
+
+def _task_case_material(plan_text: str, plan_rel: str, row_no: int) -> tuple[dict[str, object], ...]:
+    """该 Change 的**应签单元用例**原文(复核素材)—— 供 brief 4.2 / 4.3 内联。
+
+    应签集合 = 断言归属声明里归属本 Change 的用例(契约 §6.13 的 opt-in 口径:
+    制品内 0 条归属声明 ⇒ 空集)。归属声明非法(`TaskError`)⇒ 素材为空,
+    brief 照常渲染 —— 与 `_task_human_leg` 同一兜底口径,不因素材缺失让命令崩掉。
+    """
+    try:
+        ownership = tasks_mod.parse_assertion_ownership(plan_text, plan_path=plan_rel)
+    except tasks_mod.TaskError:
+        return ()
+    required = tasks_mod.unsigned_assertion_owners(ownership.owners, frozenset(), row_no)
+    if not required:
+        return ()
+    cases = tasks_mod.parse_cases(plan_text)
+    material: list[dict[str, object]] = []
+    for case_id in required:
+        case = cases.get(case_id)
+        if case is None:
+            continue
+        material.append(
+            {
+                "id": case.id,
+                "change_no": row_no,
+                "scenario": case.scenario,
+                "given": case.given,
+                "when": case.when,
+                "then": case.then,
+            }
+        )
+    return tuple(material)
+
+
+def _task_repo_root_lines(root: Path) -> tuple[tuple[str, str], ...]:
+    """§1.1 登记仓的工作区根(REQ-4):`(标识, 路径)`。
+
+    路径按**仓根相对**给出(跨机器逐字节相同);跨盘符等无法相对化的情形才给
+    绝对路径。
+    """
+    base = os.path.abspath(str(root))
+    lines: list[tuple[str, str]] = []
+    for spec in _task_repo_specs(root):
+        try:
+            relative = Path(os.path.relpath(str(spec.local_path), base)).as_posix()
+        except ValueError:  # 跨盘符:无法相对化
+            relative = spec.local_path.as_posix()
+        lines.append((spec.id, relative or "."))
+    return tuple(lines)
+
+
+def _task_render_brief(root: Path, records, record, *, plan_rel: str, plan_text: str, attempt, workspace_root: str) -> str:
+    """渲染任务 brief(契约 §6.6 的 7 项 / §6.10 的严格变量)。"""
+    peer: set[str] = set()
+    for other in records:
+        if other.task_id != record.task_id:
+            peer.update(_task_write_set(other))
+    return brief_mod.render_brief(
+        record,
+        attempt=attempt,
+        workspace_root=workspace_root,
+        plan_path=plan_rel,
+        gate_cmd=TASK_GATE_CMD,
+        unit_test_cmd=TASK_UNIT_TEST_CMD,
+        forbidden_paths=tuple(sorted(peer)),
+        upstream_refs=_task_upstream_refs(plan_text, plan_rel),
+        case_material=_task_case_material(plan_text, plan_rel, record.row_no),
+        repo_roots=_task_repo_root_lines(root),
+    )
+
+
+def _task_gate_exit_code(root: Path) -> tuple[int, str]:
+    """跑仓内层门禁,取它的退出码(层门禁的判定归层门禁,这里只取结论)。"""
+    try:
+        _payload, _lines, fatal = _collect_gate_report(root)
+    except Exception as exc:  # noqa: BLE001 — 门禁自身崩了 = 机器腿红
+        return EXIT_FAIL, f"门禁运行异常: {exc}"
+    if fatal:
+        return EXIT_FAIL, "; ".join(str(item) for item in list(fatal)[:3])
+    return EXIT_OK, ""
+
+
+def _task_run_unit_tests(root: Path) -> tuple[int, str]:
+    """跑 `script:unit-tests` 对应的单测。"""
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests", "-t", "scripts/tests"],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return EXIT_FAIL, str(exc)
+    detail = (completed.stderr or "").strip().splitlines()
+    return completed.returncode, (detail[-1] if detail else "")
+
+
+def _task_split_command(command: str) -> list[str]:
+    """把声明的命令行切成参数列表(Windows 用非 POSIX 切分,保留引号内的空格)。"""
+    if os.name == "nt":
+        parts = shlex.split(command, posix=False)
+        return [
+            part[1:-1] if len(part) > 1 and part[0] == '"' and part[-1] == '"' else part
+            for part in parts
+        ]
+    return shlex.split(command)
+
+
+def _task_repo_script_command(root: Path, repo_id: str, script_id: str) -> tuple[str | None, str]:
+    """取 `<标识>` 仓声明的 `<脚本 id>` 命令行(登记文件 `schema/repo-scripts.json`)。
+
+    返回 `(命令, 说明)`;命令为 None ⇒ 该标识未声明该脚本
+    (说明含标识 + 脚本 id + 已知声明清单,不得静默跳过)。
+    """
+    try:
+        scripts = paths_mod.repo_scripts(root)
+    except RepoSpecError as exc:
+        return None, f"仓内脚本登记表不可读({exc})"
+    declared = scripts.get(repo_id) or {}
+    command = declared.get(script_id)
+    if not isinstance(command, str) or not command.strip():
+        known = ", ".join(f"{repo_id}.{name}" for name in sorted(declared)) or "(无)"
+        return None, (
+            f"仓库 {repo_id} 未声明脚本 {script_id!r};已知声明清单: {known}"
+        )
+    return command, ""
+
+
+def _task_output_block(text: str, limit: int = 5) -> str:
+    """stdout/stderr 的前 N 行(空 ⇒ `(空)`;超 N 行 ⇒ 截断并标总行数)。"""
+    lines = (text or "").splitlines()
+    if not lines or not any(line.strip() for line in lines):
+        return "(空)"
+    if len(lines) <= limit:
+        return "\n".join(lines)
+    return "\n".join(lines[:limit]) + f"…(共 {len(lines)} 行)"
+
+
+def _task_run_repo_script(
+    root: Path, repo_id: str, command: str, script_id: str = ""
+) -> tuple[int, str]:
+    """在 `<标识>` 仓登记的本地路径(cwd)里执行声明的命令行。
+
+    失败说明必须**可证**(契约 S-14):含 脚本 id + 标识 + 退出码 + **实际 cwd** +
+    声明的命令原文 + stdout/stderr 前 5 行 —— 只回一句 stderr 等于「不知道它在哪跑的」。
+    """
+    cwd = _task_repo_local(root, repo_id)
+    label = f"脚本 {script_id}@{repo_id}" if script_id else f"脚本 @{repo_id}"
+    if not cwd.exists():
+        return EXIT_FAIL, (
+            f"{label} 执行失败:仓库 {repo_id} 的本地路径不存在"
+            f" | cwd={cwd} | 命令={command}"
+        )
+    try:
+        completed = subprocess.run(
+            _task_split_command(command),
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return EXIT_FAIL, (
+            f"{label} 执行失败:进程无法启动({exc}) | cwd={cwd} | 命令={command}"
+        )
+    if completed.returncode == 0:
+        return 0, ""
+    detail = (
+        f"{label} 执行失败:退出码 {completed.returncode}"
+        f" | cwd={cwd}"
+        f" | 命令={command}"
+        f" | stdout(前5行)={_task_output_block(completed.stdout)}"
+        f" | stderr(前5行)={_task_output_block(completed.stderr)}"
+    )
+    return completed.returncode, detail
+
+
+def _task_resolve_write_spec(root: Path, spec_text: str) -> tuple[str, str]:
+    """写集条目 → (仓标识, 仓相对路径);无法解析时回落到 A 仓 + 原样路径(保守侧)。"""
+    try:
+        return paths_mod.resolve_write_spec(root, spec_text)
+    except RepoSpecError:
+        return "A", spec_text.replace("\\", "/")
+
+
+def _task_run_criterion(root: Path, plan: Path, rel: str, criterion_id: str) -> tuple[bool, str]:
+    """跑单条 `criteria:<id>` 判据(只跑这一条,避免把层级判据整套塞进任务判定)。
+
+    判据有两个来源(契约 §7 C-16):
+    ① 层判据集 `schema/criteria.json` —— 对 Plan 制品求值;
+    ② per-Change 判据空间 `schema/change-criteria.json` —— 对**该判据约束的文件**
+       (`target_file`)求值,并按 Plan 制品路径(`artifact`)过滤归属。
+    ② 的求值对象不是 Plan 制品本身,所以不能走层判据那条求值路径。
+    """
+    try:
+        criteria = load_criteria(criteria_path(root))
+    except CriteriaError as exc:
+        return False, f"判据文件不可读: {exc}"
+    matched = [item for item in criteria if item.id == criterion_id]
+    if not matched:
+        try:
+            change_item = change_criteria_mod.resolve_change_criterion(root, rel, criterion_id)
+        except CriteriaError as exc:
+            return False, f"per-Change 判据文件不可读: {exc}"
+        if change_item is None:
+            return False, "判据不存在"
+        try:
+            result = change_criteria_mod.evaluate_change_criterion(root, change_item)
+        except (OSError, ValueError, CriteriaError) as exc:
+            return False, f"判据求值失败: {exc}"
+        if result.passed:
+            return True, ""
+        first = result.failures[0] if result.failures else None
+        detail = getattr(first, "message", "") if first is not None else ""
+        return False, detail or "判据未通过"
+    criterion = matched[0]
+    if criterion.layer != "plan":
+        return False, f"判据层 {criterion.layer} 与制品层 plan 不一致"
+    try:
+        doc = Document.from_paths(root, plan, (plan,))
+        result = evaluate_layer([criterion], doc, "plan", _repo_documents(root))
+    except (OSError, ValueError) as exc:
+        return False, f"判据求值失败: {exc}"
+    if result.passed:
+        return True, ""
+    first = result.failures[0]
+    return False, getattr(first, "message", "") or "判据未通过"
+
+
+def _task_unit_tests_requirement(root: Path, items: list[str], write_set) -> list[str]:
+    """「写集命中 scripts/** ⇒ 判据项集必须含 script:unit-tests」(契约 §6.11.3)。
+
+    判定按**写集解析后落在哪个仓**:跨仓任务(写集落在 B 仓)不被要求跑 A 仓单测。
+    """
+    problems: list[str] = []
+    for spec_text in write_set:
+        repo_id, relative = _task_resolve_write_spec(root, spec_text)
+        if repo_id != "A":
+            continue
+        if relative != "scripts" and not relative.startswith("scripts/"):
+            continue
+        if "script:unit-tests" not in items:
+            problems.append(
+                "机器腿未绿:写集命中 scripts/**,判据项集必须包含 script:unit-tests(契约 §6.11.3)"
+            )
+        break
+    return problems
+
+
+def _task_machine_leg(root: Path, records, record, plan: Path, rel: str) -> list[str]:
+    """机器腿 = 判据项集内全部 `criteria:` / `script:` 通过 + 仓内门禁 exit 0(契约 §6.11)。
+
+    脚本项的两种形态:
+    - `script:<id>` —— A 仓既有形态(行为不变):跑 A 仓单测。
+    - `script:<id>@<标识>` —— 仓限定形态(IF-3 / REQ-5):跑该标识仓在
+      `schema/repo-scripts.json` 声明的命令,cwd = 该标识登记的本地路径;
+      未声明 ⇒ 指名(标识 + 脚本 id + 已知声明清单),**不得回落成 A 仓单测**。
+    """
+    problems: list[str] = []
+    items = [str(item) for item in (record.criteria_items or ())]
+    write_set = _task_write_set(record)
+    # 「写集命中 scripts/** ⇒ 判据项集必须含 script:unit-tests」按**写集解析后落在哪个仓**
+    # 判定(契约 §6.11.3):跨仓任务(写集落在 B 仓)不被要求跑 A 仓单测。
+    problems.extend(_task_unit_tests_requirement(root, items, write_set))
+    for item in items:
+        kind, _, value = item.partition(":")
+        if kind == "script":
+            try:
+                script_id, repo_id = tasks_mod.parse_script_item(item)
+            except tasks_mod.TaskError as exc:
+                problems.append(f"机器腿未绿:脚本项 {item!r} 形态非法({exc})")
+                continue
+            if script_id not in tasks_mod.SCRIPT_WHITELIST:
+                problems.append(f"机器腿未绿:脚本 {value!r} 不在白名单 {tasks_mod.SCRIPT_WHITELIST}")
+                continue
+            if repo_id is None:
+                code, detail = _task_run_unit_tests(root)
+                if code != 0:
+                    problems.append(f"机器腿未绿:脚本 {value} 退出码 {code}({detail})")
+                continue
+            command, error = _task_repo_script_command(root, repo_id, script_id)
+            if command is None:
+                problems.append(f"机器腿未绿:{error}")
+                continue
+            code, detail = _task_run_repo_script(root, repo_id, command, script_id)
+            if code != 0:
+                problems.append(f"机器腿未绿:{detail}")
+        elif kind == "criteria":
+            ok, detail = _task_run_criterion(root, plan, rel, value)
+            if not ok:
+                problems.append(f"机器腿未绿:判据 {value} 未通过({detail})")
+        else:
+            problems.append(f"机器腿未绿:无法识别的判据项 {item!r}")
+    code, detail = _task_gate_exit_code(root)
+    if code != 0:
+        problems.append(f"机器腿未绿:仓内门禁退出码 {code}({detail})")
+    return problems
+
+
+def _task_claim_problems(root: Path, record) -> list[str]:
+    """claim(`--to Doing`)时的机器腿前置:「类型」列 == `新增` ⇒ 目标文件必须不存在(REQ-11 机器侧)。
+
+    判定时机 = claim:Done 时文件已被创建,届时判定必然误报。
+    写集解析落到哪个仓就在哪个仓判(`标识:仓相对路径` 形态);`修改` 不做存在性判定。
+    """
+    if (record.change_type or "").strip() != "新增":
+        return []
+    problems: list[str] = []
+    for spec_text in _task_write_set(record):
+        try:
+            repo_id, relative = paths_mod.resolve_write_spec(root, spec_text)
+        except RepoSpecError as exc:
+            _task_warn(f"写集 `{spec_text}` 无法解析到登记仓,跳过存量判定: {exc}")
+            continue
+        target = _task_repo_local(root, repo_id) / relative
+        if target.exists():
+            problems.append(
+                f"机器腿未绿:任务 {record.task_id}(变更 #{record.row_no})的「类型」列是 `新增`,"
+                f"但目标文件 {repo_id}:{relative} 在被实施仓中已存在"
+                f"(类型列与文件存量不一致,REQ-11)"
+            )
+    return problems
+
+
+def _task_human_leg(root: Path, records, record, text: str, rel: str) -> list[str]:
+    """人工腿 = Change 散文要求 + 归属用例断言 + 清单人工行,均被人签署(契约 §6.11)。
+
+    第②项(归属该 Change 的单元用例断言)应签集合由契约 §6.13 的 `**断言归属**:`
+    声明机器派生;已签集合只认复审段里的载体行
+    (`> **已签断言归属**: Change #n <- V-m`),且只有复审段署名是人工 handle 时
+    才生效(契约 §6.15)。
+
+    第③项(权威清单里判定方=人工的行)的作用域按 D15 由该任务的**写集路径**派生:
+    写集路径命中某清单头部的 `适用路径` ⇒ 该清单进入作用域;作用域内的人工行必须在
+    制品复审段被人工逐条签署(`> **已签清单人工行**: <清单路径>#<项 id>`),
+    差集非空 ⇒ 逐条指名未签的项 id(契约 §6.14)。
+    """
+    problems: list[str] = []
+    if not _task_change_prose(text, record.row_no).strip():
+        problems.append(
+            f"人工腿未签:Change #{record.row_no} 没有散文要求可签(契约 §6.11 人工腿)"
+        )
+    review = parse_review(text, rel)
+    reviewer = (getattr(review, "reviewer", "") or "").strip()
+    human_signed = False
+    if not reviewer:
+        problems.append(
+            "人工腿未签:制品 `## 复审 (Review)` 段没有评审人署名(契约 §6.11 人工腿)"
+        )
+    elif not checklists_mod.is_human_reviewer(reviewer):
+        problems.append(
+            f"人工腿未签:复审段署名 {reviewer!r} 不是人工署名(`agent:` 署名不计,契约 §6.11 人工腿)"
+        )
+    else:
+        human_signed = True
+    # 第②项:归属该 Change 的单元用例断言(契约 §6.11 人工腿第②项 / §6.15)。
+    # 应签集合由契约 §6.13 的 `**断言归属**:` 声明机器派生(不新增人工填写);
+    # 已签集合只认复审段里的 `> **已签断言归属**: Change #n <- V-m` 载体行,
+    # 且只有复审段署名是人工 handle 时才生效(与第③项同一谓词)。
+    try:
+        ownership = tasks_mod.parse_assertion_ownership(text, plan_path=rel)
+    except tasks_mod.TaskError:
+        # 归属图的硬失败已在 `parse_task_table` 阶段报错退出(退出码 2),
+        # 正常走不到这里;兜底时按「归属图不可用 ⇒ 应签集合为空」算,不重复报噪声。
+        ownership = None
+    if ownership is not None:
+        signed_ownership, format_problems = tasks_mod.parse_signed_assertion_ownership(text)
+        problems.extend(format_problems)
+        known_changes = {item.row_no for item in records}
+        known_cases = set(tasks_mod.parse_cases(text))
+        for change_no, case_id in sorted(signed_ownership):
+            if change_no not in known_changes:
+                problems.append(
+                    f"人工腿未判:已签断言归属行指名了不存在的 Change #{change_no}"
+                )
+            if case_id not in known_cases:
+                problems.append(
+                    f"人工腿未判:已签断言归属行指名了不存在的用例 {case_id}"
+                )
+        signed_pairs = signed_ownership if human_signed else frozenset()
+        for case_id in tasks_mod.unsigned_assertion_owners(
+            ownership.owners, signed_pairs, record.row_no
+        ):
+            problems.append(
+                f"人工腿未签:Change #{record.row_no} 的单元用例断言未签署 {case_id}"
+                "(契约 §6.11 人工腿第②项)"
+            )
+    write_set = _task_write_set(record)
+    try:
+        checklists = checklists_mod.load_checklists(root)
+    except checklists_mod.ChecklistError as exc:
+        problems.append(f"人工腿未判:权威清单不可读({exc})")
+        checklists = ()
+    signed = checklists_mod.signed_manual_rows(text) if human_signed else frozenset()
+    for item in checklists_mod.unsigned_manual_rows(checklists, write_set, signed):
+        problems.append(
+            f"人工腿未签:清单人工行未签署 {item}(契约 §6.11 人工腿第③项)"
+        )
+    if not checklists_mod.checklists_for_write_set(checklists, write_set):
+        print(
+            "⚠ 清单人工行:写集未命中任何权威清单的 `适用路径` ⇒ 第③项为空集(不阻塞)",
+            file=sys.stderr,
+        )
+    return problems
+
+
+def _task_bounds_leg(root: Path, records, record) -> list[str]:
+    """越界腿 = 本轮实际改动文件集 ⊆ 已派任务声明写集的并集(契约 §6.11 / C-13)。
+
+    坐标系已统一为**绝对路径**(R10-D2):脏文件按 §1.1 逐仓采集,声明写集
+    (`{标识}/路径` 或仓内相对路径)解析到同一坐标系后做集合差。
+    越界路径按 IF-5 逐字点名,形态 `标识:仓相对路径`。
+    """
+    dirty = _task_dirty_files(root)
+    changed = _task_changed_paths(root, records, dirty)
+    allowed = _task_allowed_write_paths(root, records, extra=(record,))
+    out_of_bounds = [path for path in changed if path not in allowed]
+    if out_of_bounds:
+        display = ", ".join(_task_display_path(root, path) for path in out_of_bounds)
+        return [
+            "越界腿未绿:以下文件不在任何已派任务声明写集内: " + display
+        ]
+    return []
+
+
+def _task_done_problems(root: Path, records, record, plan: Path, text: str, rel: str) -> list[str]:
+    """`--to Done` 的三合取前置检查(契约 §6.11):机器腿 ∩ 人工腿 ∩ 越界腿。"""
+    problems: list[str] = []
+    problems.extend(_task_machine_leg(root, records, record, plan, rel))
+    problems.extend(_task_human_leg(root, records, record, text, rel))
+    problems.extend(_task_bounds_leg(root, records, record))
+    return problems
+
+
+def _task_scan_payload(root: Path, plan: Path) -> dict:
+    """任务清单的 JSON 载荷(冻结 §3.4 的形状)。"""
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    layer_state = _task_layer_state(text, rel)
+    dispatched = _task_dispatched_ids(root, records)
+    rows = []
+    for record in records:
+        # 写集占用必须带**占用者 task_id**(冻结 §1):只传路径的话,
+        # 冲突理由会指名文件而不是指名占用它的任务。
+        occupied = tuple(
+            (other.task_id, *_task_write_set(other))
+            for other in records
+            if other.task_id in dispatched and other.task_id != record.task_id
+        )
+        ok, reasons = tasks_mod.evaluate_dispatchable(
+            records, record, layer_state=layer_state, occupied_write_sets=occupied
+        )
+        rows.append(
+            {
+                "task_id": record.task_id,
+                "row_no": record.row_no,
+                "write_set": list(_task_write_set(record)),
+                "group": record.group,
+                "deps": list(record.deps or ()),
+                "state": record.state,
+                "raw_state": record.raw_state,
+                "covering_cases": list(record.covering_cases),
+                "dispatchable": bool(ok),
+                "reasons": [{"code": item.code, "text": item.text} for item in reasons],
+            }
+        )
+    return {"plan": rel, "layer_state": layer_state, "tasks": rows}
+
+
+def _task_print_scan(payload: dict) -> None:
+    print(f"Plan: {payload['plan']}")
+    print(f"层状态: {payload['layer_state'] or '(无状态块)'}")
+    print(f"任务数: {len(payload['tasks'])}")
+    print()
+    print("| 任务 | 状态 | 写集 | 组 | 依赖 | 可派发 | 理由 |")
+    print("|------|------|------|----|------|--------|------|")
+    for row in payload["tasks"]:
+        reasons = "; ".join(item["text"] for item in row["reasons"]) or "-"
+        print(
+            "| {task} | {state} | {write} | {group} | {deps} | {ok} | {why} |".format(
+                task=row["task_id"],
+                state=row["state"],
+                write=", ".join(row["write_set"]) or "-",
+                group=row["group"] or "-",
+                deps=", ".join(row["deps"]) or "-",
+                ok="是" if row["dispatchable"] else "否",
+                why=reasons,
+            )
+        )
+
+
+def cmd_task_scan(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    payload = _task_scan_payload(root, plan)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+        return EXIT_OK
+    _task_print_scan(payload)
+    return EXIT_OK
+
+
+def cmd_task_list(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    payload = _task_scan_payload(root, plan)
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+        return EXIT_OK
+    print(f"Plan: {payload['plan']}(层状态 {payload['layer_state'] or '-'})")
+    for row in payload["tasks"]:
+        write_set = ", ".join(row["write_set"]) or "-"
+        print(f"{row['task_id']}  {row['state']:<8} {write_set}")
+    return EXIT_OK
+
+
+def _task_order_row(row: dict) -> dict:
+    """派发单条目归一成冻结 §3.4 的字段集合。"""
+    brief = row.get("brief", "") or ""
+    digest = row.get("brief_sha256") or ""
+    if brief and not digest:
+        digest = brief_mod.brief_sha256(brief)
+    return {
+        "task_id": row.get("task_id", ""),
+        "order": row.get("order", 0),
+        "write_set": list(row.get("write_set", [])),
+        "group": row.get("group"),
+        "deps": list(row.get("deps", [])),
+        "workspace_root": row.get("workspace_root", tasks_mod.WORKSPACE_ROOT),
+        "brief": brief,
+        "brief_sha256": digest,
+        "covering_cases": list(row.get("covering_cases", [])),
+        "criteria_items": list(row.get("criteria_items", [])),
+    }
+
+
+def cmd_task_dispatch_plan(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    layer_state = _task_layer_state(text, rel)
+    limit = getattr(args, "max_concurrency", None)
+    if limit is not None and limit < 1:
+        raise UsageError("--max-concurrency 必须是 >= 1 的整数")
+    dispatched = _task_dispatched_ids(root, records)
+    occupied = tuple(
+        (record.task_id, *_task_write_set(record))
+        for record in records
+        if record.task_id in dispatched
+    )
+
+    def renderer(task, **kwargs):
+        return _task_render_brief(
+            root,
+            records,
+            task,
+            plan_rel=rel,
+            plan_text=text,
+            attempt=_task_next_attempt(root, task.task_id),
+            workspace_root=kwargs.get("workspace_root", tasks_mod.WORKSPACE_ROOT),
+        )
+
+    rows = [
+        _task_order_row(row)
+        for row in tasks_mod.build_dispatch_plan(
+            records,
+            layer_state=layer_state,
+            max_concurrency=limit,
+            occupied_write_sets=occupied,
+            brief_renderer=renderer,
+        )
+    ]
+    if limit is not None:
+        rows = rows[:limit]
+    payload = {"plan": rel, "layer_state": layer_state, "order": rows}
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+        return EXIT_OK
+    print(f"Plan: {rel}")
+    print(f"层状态: {layer_state or '-'}")
+    print(f"本轮派发单: {len(rows)} 个任务" + (f"(并发上限 {limit})" if limit else ""))
+    for row in rows:
+        print(f"  #{row['order']} {row['task_id']}  写集: {', '.join(row['write_set'])}")
+    selected = {row["task_id"] for row in rows}
+    for record in records:
+        if record.task_id in selected:
+            continue
+        own = tuple(
+            (other.task_id, *_task_write_set(other))
+            for other in records
+            if other.task_id in dispatched and other.task_id != record.task_id
+        )
+        ok, reasons = tasks_mod.evaluate_dispatchable(
+            records,
+            record,
+            layer_state=layer_state,
+            occupied_write_sets=own,
+            max_concurrency=limit,
+        )
+        why = "; ".join(item.text for item in reasons) or "-"
+        print(f"  未入本轮: {record.task_id}(可派发 {'是' if ok else '否'})—— {why}")
+    return EXIT_OK
+
+
+def cmd_task_brief(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    record = _task_find(records, getattr(args, "task_id", ""))
+    attempt = getattr(args, "attempt", None)
+    if attempt is None:
+        attempt = _task_next_attempt(root, record.task_id)
+    try:
+        rendered = _task_render_brief(
+            root,
+            records,
+            record,
+            plan_rel=rel,
+            plan_text=text,
+            attempt=attempt,
+            workspace_root=tasks_mod.WORKSPACE_ROOT,
+        )
+    except brief_mod.BriefError as exc:
+        problems = getattr(exc, "problems", None) or [str(exc)]
+        print("✗ brief 渲染失败:", file=sys.stderr)
+        for problem in problems:
+            print(f"    - {problem}", file=sys.stderr)
+        return EXIT_FAIL
+    digest = brief_mod.brief_sha256(rendered)
+    if getattr(args, "json", False):
+        print(
+            json.dumps(
+                {
+                    "plan": rel,
+                    "task_id": record.task_id,
+                    "attempt": attempt,
+                    "brief": rendered,
+                    "brief_sha256": digest,
+                },
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return EXIT_OK
+    print(rendered)
+    return EXIT_OK
+
+
+def _task_relative_to_root(root: Path, path: str) -> str:
+    """绝对路径 → 仓根相对路径(仓外文件保留绝对形态)。"""
+    try:
+        return Path(path).relative_to(Path(os.path.abspath(str(root)))).as_posix()
+    except ValueError:
+        return path
+
+
+def _task_append_attempt(
+    root: Path,
+    record,
+    target: str,
+    *,
+    baseline_paths: tuple[str, ...] = (),
+    baseline_digests: dict[str, str | None] | None = None,
+    baseline_files: tuple[str, ...] = (),
+    evidence: str,
+    actor: str,
+    session,
+) -> int:
+    """写 attempt 账本(契约 §6.7);`--to Doing` 即认领(记 claimed + 基线脏文件集)。
+
+    基线记三份(Round 10 / IF-4):
+    - `baseline_paths`:claim 时刻的脏文件**绝对路径**(与工作区脏文件集同一坐标系);
+    - `baseline_digests`:同一批路径的内容 sha256(读不到 ⇒ None);
+    - `baseline_files`:旧形态(仓根相对),为旧读者保留。
+    """
+    status = TASK_LEDGER_STATUS.get(target)
+    if status is None:
+        return EXIT_OK
+    attempt = _task_next_attempt(root, record.task_id)
+    stamp = util.now_iso()
+    entry = ledger_mod.AttemptRecord(
+        task_id=record.task_id,
+        attempt=attempt,
+        session_id=str(session or ""),
+        thread_id="",
+        turn_id="",
+        workspace_root=str(root.resolve()),
+        started_at=stamp,
+        ended_at=stamp if target == "Done" else "",
+        status=status,
+        error="" if target in ("Doing", "Done") else f"{target}: {evidence}",
+        gates_exit_code=None,
+        diff_stat="",
+        baseline_paths=tuple(baseline_paths),
+        baseline_digests=dict(baseline_digests or {}),
+        baseline_files=tuple(baseline_files),
+    )
+    try:
+        ledger_mod.append_attempt(root, entry)
+    except ledger_mod.LedgerError as exc:
+        print(f"✗ attempt 账本写入失败(状态格已写): {exc}", file=sys.stderr)
+        return EXIT_FAIL
+    return EXIT_OK
+
+
+def cmd_task_advance(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    record = _task_find(records, getattr(args, "task_id", ""))
+    target = str(getattr(args, "to", "") or "").strip()
+    if target not in tasks_mod.TASK_STATES:
+        raise UsageError(
+            f"非法状态值 {target!r};合法状态集合: {', '.join(tasks_mod.TASK_STATES)}"
+        )
+    actor = str(getattr(args, "actor", "") or "").strip()
+    if actor and not TASK_ACTOR_RE.match(actor):
+        raise UsageError(f"非法 --actor {actor!r};只接受 agent:<id> 或 human:<name>")
+    evidence = str(getattr(args, "evidence", "") or "").strip()
+    if target == "Done" and not evidence:
+        raise UsageError("--to Done 需要 --evidence <ref>(契约 §6.8)")
+    try:
+        tasks_mod.check_transition(record.state, target)
+    except tasks_mod.TaskError as exc:
+        problems = getattr(exc, "problems", None) or [str(exc)]
+        print(f"✗ 非法状态迁移 {record.state} → {target}:", file=sys.stderr)
+        for problem in problems:
+            print(f"    - {problem}", file=sys.stderr)
+        return EXIT_FAIL
+    if target == "Done":
+        problems = _task_done_problems(root, records, record, plan, text, rel)
+        if problems:
+            print("✗ --to Done 的三合取前置检查未通过(契约 §6.11):", file=sys.stderr)
+            for problem in problems:
+                print(f"    - {problem}", file=sys.stderr)
+            print("    (状态格未写)", file=sys.stderr)
+            return EXIT_FAIL
+    if target == "Doing":
+        claim_problems = _task_claim_problems(root, record)
+        if claim_problems:
+            print("✗ --to Doing(claim)的机器腿前置检查未通过(REQ-11):", file=sys.stderr)
+            for problem in claim_problems:
+                print(f"    - {problem}", file=sys.stderr)
+            print("    (状态格未写)", file=sys.stderr)
+            return EXIT_FAIL
+    try:
+        new_text = apply_task_state(text, row_no=record.row_no, state=target)
+    except ValueError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return EXIT_FAIL
+    if getattr(args, "dry_run", False):
+        print(f"[dry-run] {record.task_id}: {record.state} → {target}(未写任何文件)")
+        return EXIT_OK
+    dirty = _task_dirty_files(root)
+    plan_abs = _task_abs(plan)
+    # Plan 制品本身由本命令写状态格 ⇒ 它必须在基线里,但**不记指纹**
+    # (记了会被自己的状态格写入判成「claim 之后的改动」)。
+    baseline_paths = tuple(sorted(set(dirty) | {plan_abs}))
+    baseline_digests = {
+        path: _task_file_digest(Path(path)) for path in baseline_paths if path != plan_abs
+    }
+    legacy_files = tuple(
+        sorted({_task_relative_to_root(root, path) for path in baseline_paths} | {rel})
+    )
+    try:
+        plan.write_bytes(new_text.encode("utf-8"))
+    except OSError as exc:
+        print(f"✗ 写 Plan 制品失败: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    status = _task_append_attempt(
+        root,
+        record,
+        target,
+        baseline_paths=baseline_paths,
+        baseline_digests=baseline_digests,
+        baseline_files=legacy_files,
+        evidence=evidence,
+        actor=actor,
+        session=getattr(args, "session", None),
+    )
+    print(f"✓ {record.task_id}: {record.state} → {target}({rel})")
+    return status
+
+
+def cmd_task_verify(root: Path, args) -> int:
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    dirty, collect_warnings = _task_dirty_files_with_warnings(root)
+    for warning in collect_warnings:
+        _task_warn(f"脏文件采集告警: {warning}")
+    changed = _task_changed_paths(root, records, dirty)
+    allowed_specs = _task_allowed_write_sets(root, records)
+    allowed_paths = _task_allowed_write_paths(root, records)
+    out_of_bounds = [path for path in changed if path not in allowed_paths]
+    baseline_paths, baseline_prefixes, _ = _task_baseline_state(root, records)
+    allowed_forms = {_task_normalize_write_spec(spec) for spec in allowed_specs}
+    allowed_forms.update(_task_display_path(root, path) for path in baseline_paths)
+    # 旧格式账本行的**目录级**基线条目也要进允许写集(R10-E8):否则
+    # `allowed_write_sets` 与 payload 的 `baseline` 列表差一项(目录条目被丢),
+    # 判据侧「允许集 == 已派写集(归一形态)∪ 基线脏文件集」这条等式恒差 1。
+    allowed_forms.update(_task_display_path(root, path) for path in baseline_prefixes)
+    payload = {
+        "plan": rel,
+        "baseline": [
+            _task_display_path(root, path)
+            for path in sorted({*baseline_paths, *baseline_prefixes})
+        ],
+        "changed": [_task_display_path(root, path) for path in changed],
+        "allowed_write_sets": sorted(allowed_forms),
+        "out_of_bounds": [_task_display_path(root, path) for path in out_of_bounds],
+        "ok": not out_of_bounds,
+        # 采集告警(登记仓不可用 / 不是 git 仓 / 采集失败)进**机器可读通道**:
+        # 否则该仓被静默当空集,越界腿对它永久漏检(R10-E7)。
+        "warnings": list(collect_warnings),
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(f"Plan: {rel}")
+        print(f"基线文件数: {len(payload['baseline'])};本轮改动: {len(payload['changed'])}")
+        for path in payload["changed"]:
+            print(f"  改动: {path}")
+        print("✓ 未检出越界" if not out_of_bounds else f"✗ 检出越界 {len(out_of_bounds)} 个文件")
+    if out_of_bounds:
+        print(f"✗ 检出越界(契约 §6.11 越界腿 / C-13):", file=sys.stderr)
+        for path in payload["out_of_bounds"]:
+            print(f"    - {path}", file=sys.stderr)
+        return EXIT_FAIL
     return EXIT_OK

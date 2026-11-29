@@ -1,9 +1,9 @@
 # PRD: 分层制品交付自检清单
 
-> **状态**: Draft
-> **状态主体**: agent:sddctl
-> **状态时间**: 2026-11-22T23:30:00+08:00
-> **状态依据**: criteria:PRD-READY-01,PRD-READY-02
+> **状态**: Ready
+> **状态主体**: agent:lead
+> **状态时间**: 2026-11-27T09:11:55+08:00
+> **状态依据**: criteria:PRD-SECTIONS,PRD-STATE-VALUE,PRD-READY-01,PRD-CHECKBOX,PRD-AC-UNIQUE,PRD-SCENARIO-LINES,PRD-S-UNIQUE,PRD-COVER-LINES,PRD-COVER-RESOLVE,PRD-READY-02,PRD-GIVEN-WHEN-THEN,PRD-REVIEW-BLOCK,PRD-REVIEWER,PRD-REVIEW-DATE,PRD-REVIEW-CONCLUSION,PRD-REVIEW-METHOD,PRD-NO-PLACEHOLDER
 > **负责人**: SSD-Template 维护组
 > **创建日期**: 2026-11-22
 > **最后更新**: 2026-11-22
@@ -62,10 +62,10 @@
 
 ## 复审 (Review)
 
-> **评审人**:
-> **评审日期**:
-> **评审结论**:
-> **评审方式**:
+> **评审人**: agent:lead
+> **评审日期**: 2026-11-27
+> **评审结论**: 通过
+> **评审方式**: 自动判据
 
 **复审日期**: 2026-11-22
 

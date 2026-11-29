@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "criteria": [
+    {
+      "id": "CHANGE-PLAN-001",
+      "layer": "plan",
+      "title": "Change #1 `schema/prd-checklist.md`:PRD 层权威清单文件含规范表头行「| 项 id | 来源 | 要求 | 判定方 |」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\|\\s*项 id\\s*\\|\\s*来源\\s*\\|\\s*要求\\s*\\|\\s*判定方\\s*\\|$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:22",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/prd-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-002",
+      "layer": "plan",
+      "title": "Change #2 `schema/tech_design-checklist.md`:Tech Design 层权威清单文件含规范表头行「| 项 id | 来源 | 要求 | 判定方 |」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\|\\s*项 id\\s*\\|\\s*来源\\s*\\|\\s*要求\\s*\\|\\s*判定方\\s*\\|$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:23",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/tech_design-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-003",
+      "layer": "plan",
+      "title": "Change #3 `schema/plan-checklist.md`:Plan 层权威清单文件含规范表头行「| 项 id | 来源 | 要求 | 判定方 |」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\|\\s*项 id\\s*\\|\\s*来源\\s*\\|\\s*要求\\s*\\|\\s*判定方\\s*\\|$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:24",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/plan-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-004",
+      "layer": "plan",
+      "title": "Change #4 `schema/test_case-checklist.md`:Test Case 层权威清单文件含规范表头行「| 项 id | 来源 | 要求 | 判定方 |」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\|\\s*项 id\\s*\\|\\s*来源\\s*\\|\\s*要求\\s*\\|\\s*判定方\\s*\\|$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:25",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/test_case-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-005",
+      "layer": "plan",
+      "title": "Change #5 `schema/prd.md`:PRD 层模板含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:26",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/prd.md"
+    },
+    {
+      "id": "CHANGE-PLAN-006",
+      "layer": "plan",
+      "title": "Change #6 `schema/tech_design/README.md`:Tech Design 层模板含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:27",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/tech_design/README.md"
+    },
+    {
+      "id": "CHANGE-PLAN-007",
+      "layer": "plan",
+      "title": "Change #7 `schema/plan.md`:Plan 层模板含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:28",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/plan.md"
+    },
+    {
+      "id": "CHANGE-PLAN-008",
+      "layer": "plan",
+      "title": "Change #8 `schema/test_case.md`:Test Case 层模板含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:29",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "schema/test_case.md"
+    },
+    {
+      "id": "CHANGE-PLAN-009",
+      "layer": "plan",
+      "title": "Change #9 `prd/2026-11-22/layer-checklist.md`:PRD 产物入口含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:30",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "prd/2026-11-22/layer-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-010",
+      "layer": "plan",
+      "title": "Change #10 `tech_design/2026-11-22-layer-checklist/README.md`:Tech Design 产物入口含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:31",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "tech_design/2026-11-22-layer-checklist/README.md"
+    },
+    {
+      "id": "CHANGE-PLAN-011",
+      "layer": "plan",
+      "title": "Change #11 `plan/2026-11-22-layer-checklist/layer-checklist.md`:Plan 产物入口含「## 自检清单 (Self-Check)」段标题行",
+      "kind": "line_present",
+      "params": {
+        "regex": "^##\\s+自检清单\\s+\\(Self-Check\\)\\s*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:32",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "plan/2026-11-22-layer-checklist/layer-checklist.md"
+    },
+    {
+      "id": "CHANGE-PLAN-012",
+      "layer": "plan",
+      "title": "Change #12 `WORKFLOW.md`:含「改机器必填项须同提交改清单」的提交卡点行(该行同时出现「清单」与「同提交」)",
+      "kind": "line_present",
+      "params": {
+        "regex": "^(?=.*(清单|checklist))(?=.*同(一(次)?)?提交).*$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-22-layer-checklist/layer-checklist.md:33",
+      "artifact": "plan/2026-11-22-layer-checklist/layer-checklist.md",
+      "target_file": "WORKFLOW.md"
+    },
+    {
+      "id": "CHANGE-PLAN-013",
+      "layer": "plan",
+      "title": "Change #1 `schema/change-criteria.json`:本条目自身已登记(第二份 Plan 制品自带 per-Change 判据集)",
+      "kind": "line_present",
+      "params": {
+        "regex": "^\\s*\"id\":\\s*\"CHANGE-PLAN-013\",?$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-28-per-change-scope/per-change-scope.md:21",
+      "artifact": "plan/2026-11-28-per-change-scope/per-change-scope.md",
+      "target_file": "schema/change-criteria.json"
+    },
+    {
+      "id": "CHANGE-PLAN-014",
+      "layer": "plan",
+      "title": "Change #2 `prd/2026-11-28/per-change-scope.md`:含场景标题行「### 场景: S-1 …」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^### 场景: S-1 .+$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-28-per-change-scope/per-change-scope.md:22",
+      "artifact": "plan/2026-11-28-per-change-scope/per-change-scope.md",
+      "target_file": "prd/2026-11-28/per-change-scope.md"
+    },
+    {
+      "id": "CHANGE-PLAN-015",
+      "layer": "plan",
+      "title": "Change #3 `tech_design/2026-11-28-per-change-scope/README.md`:含场景映射段标题「## 场景映射 (Scenario Mapping)」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^## 场景映射 \\(Scenario Mapping\\)$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-28-per-change-scope/per-change-scope.md:23",
+      "artifact": "plan/2026-11-28-per-change-scope/per-change-scope.md",
+      "target_file": "tech_design/2026-11-28-per-change-scope/README.md"
+    },
+    {
+      "id": "CHANGE-PLAN-016",
+      "layer": "plan",
+      "title": "Change #4 `plan/2026-11-28-per-change-scope/per-change-scope.md`:含变更索引段标题「## 变更索引 (Change Index)」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^## 变更索引 \\(Change Index\\)$"
+      },
+      "blocking": true,
+      "source": "plan/2026-11-28-per-change-scope/per-change-scope.md:24",
+      "artifact": "plan/2026-11-28-per-change-scope/per-change-scope.md",
+      "target_file": "plan/2026-11-28-per-change-scope/per-change-scope.md"
+    },
+    {
+      "id": "CHANGE-PLAN-017",
+      "layer": "plan",
+      "title": "Change #5 `test_cases/2026-11-28/per-change-scope.md`:含首个用例标题行「### TC-001: …」",
+      "kind": "line_present",
+      "params": {
+        "regex": "^### TC-001: "
+      },
+      "blocking": true,
+      "source": "plan/2026-11-28-per-change-scope/per-change-scope.md:25",
+      "artifact": "plan/2026-11-28-per-change-scope/per-change-scope.md",
+      "target_file": "test_cases/2026-11-28/per-change-scope.md"
+    }
+  ]
+}

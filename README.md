@@ -4,6 +4,8 @@
 
 SSD-Template 是**文档/规格仓库**,不是代码仓库。它提供 3 层规格架构 + 可选质量层,每层有独立 schema 模板、命名约定、状态机与机器可跑的校验脚本。所有执行流程以 skill 为执行单元,agent 按 skill 定义的流程驱动,不手写 schema。
 
+> **fork 必须改写本 README**:本仓有三类陈述只对模板自己成立,fork 后必须按本仓事实改写 —— **项目自述**(上段这段:这仓是做什么的)、**实例数量**(仓里有几份样例 / 实例制品:PRD / Tech Design / Plan / 用例各几份,按目录实际文件数写)、**门禁计数**(有几条门禁:条数会随脚本增减变化,本 README 不写死数字,统一引用 `scripts/README.md` §2.2 的门禁清单)。
+
 > **流程以 agent 为主**:agent 依仓内判据自动产出制品、跑门禁、推进状态并留痕;人类需要介入时**新增素材**、或在制品的 `## 复审 (Review)` 段**写署名**,然后跑**同一条**推进命令即可,不必逐条盯流程(见「状态推进」一节)。
 > **契约唯一真源** = [WORKFLOW.md](WORKFLOW.md)(编排配置 + agent 工作契约)。
 > 仓内 README / AGENTS / schema 全部以 `WORKFLOW.md` 为准;冲突时以它为准并记录冲突,不自行调和。
@@ -70,14 +72,14 @@ SSD-Template 是**文档/规格仓库**,不是代码仓库。它提供 3 层规�
 ## 规格统计
 
 <!-- prd-stats:begin -->
-> 统计时间: 2026-11-22 18:44 · 由 `scripts/sync-prd.py` 自动生成
+> 统计时间: 2026-11-28 21:48 · 由 `scripts/sync-prd.py` 自动生成
 
 | 层 | 制品 | 数量 | 状态分布 |
 |------|------|:---:|---------|
-| Layer 1 | PRD | 1 | Draft 1 |
-| Layer 2 | Tech Design | 0 |  |
-| Layer 3 | Plan | 0 |  |
-| Layer 4 | Test | 0 |  |
+| Layer 1 | PRD | 2 | Ready 2 |
+| Layer 2 | Tech Design | 2 | Ready 2 |
+| Layer 3 | Plan | 2 | Ready 2 |
+| Layer 4 | Test | 2 | Ready 2 |
 | 全局 | PRD关联矩阵 | 0 条边 | 演进链 0 条 |
 <!-- prd-stats:end -->
 
@@ -110,7 +112,7 @@ SSD-Template 是**文档/规格仓库**,不是代码仓库。它提供 3 层规�
 
 台账节点用 `PRD-{YYYYMMDD}-{NN}` / `TECH-...` / `TEST-...` / `PLAN-...`(4 前缀,与 [schema/prd-ledger.md](schema/prd-ledger.md) 一致);实体文件节点用仓内相对路径 `prd/{YYYY-MM-DD}/{topic}.md`。
 
-> 本模板仓库只提供 1 份样例 PRD(见 `prd/2026-11-22/layer-checklist.md`),不存在多 PRD 关系,故上方「关系边表」**只保留表头**。项目启用本层后,每新增一条 PRD 关系就追加一行,节点标识必须能在台账或 `prd/` 下解析到实体文件。
+> 本模板仓库有 2 份样例 PRD(`prd/2026-11-22/layer-checklist.md` 与 `prd/2026-11-28/per-change-scope.md`;份数以 `prd/` 目录的实际文件数为准,`prd/README.md` 是层说明不是制品),二者之间没有 PRD 关系边,故上方「关系边表」**只保留表头**。项目启用本层后,每新增一条 PRD 关系就追加一行,节点标识必须能在台账或 `prd/` 下解析到实体文件。
 
 ## 可选层
 
@@ -133,7 +135,7 @@ SSD-Template 是**文档/规格仓库**,不是代码仓库。它提供 3 层规�
 
 | 命令 | 作用 | 什么时候跑 |
 |------|------|------------|
-| `bash scripts/ssdctl.sh gate` | 全仓门禁(既有 7 个)+ 判据引擎 | 每次都跑(CI) |
+| `bash scripts/ssdctl.sh gate` | 全仓门禁(清单见 `scripts/README.md` §2.2)+ 判据引擎 | 每次都跑(CI) |
 | `bash scripts/ssdctl.sh scan --check` | 跨制品一致性(上游闸门 + 三件套原子性 + 字段自洽) | 每次都跑(CI) |
 | `bash scripts/ssdctl.sh advance <artifact> --to Ready --actor agent:<id>` | 状态推进(唯一写入路径;`--to` 不含 `Draft`) | 判据全绿后 |
 | `bash scripts/ssdctl.sh criteria --repo` | 仓库层判据单项(行尾 CR / 冲突标记等) | 只查仓库层时单独跑(随 `gate` 执行时不必单独跑) |

@@ -1,4 +1,4 @@
-"""判据引擎的 kind 级测试:契约 §4.1 的 12 种 kind,每种都验「通过」与「失败」两个方向。
+"""判据引擎的 kind 级测试:契约 §4.1 的 14 种 kind,每种都验「通过」与「失败」两个方向。
 
 一个不能失败的检查不算检查(本仓的工程约定)——所以每条用例都同时给出
 「文档合规 → 无失败」与「文档不合规 → 至少一条失败」两个断言。
@@ -49,7 +49,7 @@ def run_kind(kind: str, params: dict, text: str, layer: str = "prd"):
 
 
 class KindVocabularyTests(unittest.TestCase):
-    def test_kind_vocabulary_is_exactly_twelve(self):
+    def test_kind_vocabulary_is_exactly_fourteen(self):
         self.assertEqual(
             sorted(KINDS),
             [
@@ -65,9 +65,11 @@ class KindVocabularyTests(unittest.TestCase):
                 "line_present",
                 "no_placeholder",
                 "section_exists",
+                "table_cell_enum",
+                "table_cell_pattern",
             ],
         )
-        self.assertEqual(len(KINDS), 12)
+        self.assertEqual(len(KINDS), 14)
 
 
 class SectionExistsTests(unittest.TestCase):
@@ -174,6 +176,154 @@ class CoverageCompleteTests(unittest.TestCase):
         self.assertTrue(result.failures)
         self.assertIn("AC-2", result.failures[0].message)
         self.assertIn("无场景覆盖", result.failures[0].message)
+
+
+REQUIRE_FIELD_GOOD = """# 样例
+
+## 目标 (Goal)
+
+- [ ] AC-1 目标一
+
+## 场景 (Scenarios)
+
+### 场景: S-1 正常路径
+
+**覆盖**: AC-1
+
+### 场景: S-2 异常路径
+
+**覆盖**: AC-1
+
+## 复审 (Review)
+"""
+
+# S-2 的声明位保留,但它自己**没有** `**覆盖**:` 行(反例)。
+REQUIRE_FIELD_BAD = REQUIRE_FIELD_GOOD.replace(
+    "### 场景: S-2 异常路径\n\n**覆盖**: AC-1\n",
+    "### 场景: S-2 异常路径\n",
+)
+
+
+class CoverageCompleteRequireFieldTests(unittest.TestCase):
+    """`require_field=true`:每个 `to_prefix` 声明必须自带一条 `**{via_field}**:` 行。
+
+    正反两向:每个声明都有字段行 ⇒ 通过;抽掉一个声明的字段行 ⇒ 失败,
+    且失败消息逐字含该 ID、字段名与声明位置 `文件:行`。
+    """
+
+    PARAMS = {
+        "from_prefix": "AC",
+        "to_prefix": "S",
+        "via_field": "覆盖",
+        "require_field": True,
+    }
+
+    def test_passes_when_every_declaration_owns_a_field_line(self):
+        self.assertEqual(
+            run_kind("coverage_complete", self.PARAMS, REQUIRE_FIELD_GOOD).failures, []
+        )
+
+    def test_fails_and_names_the_declaration_when_its_field_line_is_missing(self):
+        result = run_kind("coverage_complete", self.PARAMS, REQUIRE_FIELD_BAD)
+        self.assertTrue(result.failures, "抽掉 S-2 的 `**覆盖**:` 行 ⇒ 必须失败")
+        violation = result.failures[0]
+        message = violation.message
+        self.assertIn("S-2", message)
+        self.assertIn("覆盖", message)
+        self.assertIn("缺少", message)
+        self.assertEqual("doc.md", violation.rel)
+        expected_line = REQUIRE_FIELD_BAD.split("\n").index("### 场景: S-2 异常路径") + 1
+        self.assertEqual(expected_line, violation.line)
+        self.assertIn(f"doc.md:{expected_line}", message)
+
+    def test_without_require_field_the_missing_field_line_is_not_a_violation(self):
+        """`require_field` 不出现 ⇒ 行为与旧实现一致(不新增任何违规)。"""
+        params = {"from_prefix": "AC", "to_prefix": "S", "via_field": "覆盖"}
+        result = run_kind("coverage_complete", params, REQUIRE_FIELD_BAD)
+        self.assertEqual(result.failures, [])
+
+
+GOOD_TASK_TABLE = """# 样例
+
+## 变更索引 (Change Index)
+
+| # | 文件路径 | 类型 | 遵循决策 | 验证 | 同提交组 | 依赖 | 状态 |
+|---|---------|------|----------|------|----------|------|------|
+| 1 | schema/prd-checklist.md | 新增 | KD-1 | V-1 | g1 |  | Todo |
+| 2 | schema/plan-checklist.md | 修改 | KD-2 | V-1 / criteria:PLAN-V-ENTRIES | g1 | #1 | Doing |
+"""
+
+NO_STATE_TABLE = """# 样例
+
+| # | 文件路径 | 类型 | 遵循决策 | 验证 |
+|---|---------|------|----------|------|
+| 1 | schema/prd-checklist.md | 新增 | KD-1 | V-1 |
+"""
+
+TASK_HEADER_REGEX = (
+    r"^\|\s*#\s*\|\s*文件路径\s*\|\s*类型\s*\|\s*遵循决策\s*\|\s*验证\s*\|"
+    r"(?:\s*同提交组\s*\|\s*依赖\s*\|)?\s*状态\s*\|$"
+)
+
+VERIFY_SHAPE = (
+    r"^(?:V-\d+|criteria:[A-Z0-9-]+|script:[a-z][a-z0-9-]*)"
+    r"(?:\s*(?:/|,|、)\s*(?:V-\d+|criteria:[A-Z0-9-]+|script:[a-z][a-z0-9-]*))*$"
+)
+
+
+class TableCellEnumTests(unittest.TestCase):
+    def test_passes_for_allowed_value_and_fails_for_other(self):
+        params = {
+            "header_regex": TASK_HEADER_REGEX,
+            "column": "状态",
+            "values": ["Todo", "Doing"],
+        }
+        self.assertEqual(run_kind("table_cell_enum", params, GOOD_TASK_TABLE).failures, [])
+        result = run_kind(
+            "table_cell_enum",
+            params,
+            GOOD_TASK_TABLE.replace("| Todo |", "| Approved |"),
+        )
+        self.assertTrue(result.failures)
+        self.assertIn("状态", result.failures[0].message)
+        self.assertIn("Approved", result.failures[0].message)
+
+    def test_fails_and_names_the_column_when_header_lacks_it(self):
+        params = {
+            "header_regex": r"^\|\s*#\s*\|\s*文件路径\s*\|",
+            "column": "状态",
+            "values": ["Todo"],
+        }
+        result = run_kind("table_cell_enum", params, NO_STATE_TABLE)
+        self.assertTrue(result.failures)
+        self.assertIn("状态", result.failures[0].message)
+
+    def test_fails_when_header_row_is_absent(self):
+        params = {
+            "header_regex": r"^\|\s*不存在的表头\s*\|$",
+            "column": "状态",
+            "values": ["Todo"],
+        }
+        result = run_kind("table_cell_enum", params, GOOD_TASK_TABLE)
+        self.assertTrue(result.failures)
+        self.assertIn("表头行", result.failures[0].message)
+
+
+class TableCellPatternTests(unittest.TestCase):
+    def test_passes_for_matching_shape_and_fails_for_other(self):
+        params = {
+            "header_regex": TASK_HEADER_REGEX,
+            "column": "验证",
+            "pattern": VERIFY_SHAPE,
+        }
+        self.assertEqual(run_kind("table_cell_pattern", params, GOOD_TASK_TABLE).failures, [])
+        result = run_kind(
+            "table_cell_pattern",
+            params,
+            GOOD_TASK_TABLE.replace("V-1 / criteria:PLAN-V-ENTRIES", "V-1x"),
+        )
+        self.assertTrue(result.failures)
+        self.assertIn("V-1x", result.failures[0].message)
 
 
 if __name__ == "__main__":
