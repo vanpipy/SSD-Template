@@ -320,7 +320,7 @@ git -C <仓库本地路径> rev-parse --short HEAD
 | Plan | `schema/plan.md` 完成检查段 | `validate-spec` |
 | Test Cases(可选) | `schema/test_case.md` 全文 | `validate-spec`(目录存在时才校验) |
 | 实现基线(可选) | Tech Design `## 实现基线` 段 | `scripts/check-repo-baseline.py`(有关联代码仓时才校验) |
-| PRD 台账 / 关联矩阵(可选) | `schema/prd-ledger.md` / `schema/prd-matrix.md` | `scripts/sync-prd.py` / `scripts/check-traceability.py`(层存在时才校验) |
+| PRD 台账 / 关联矩阵(可选) | `schema/prd-ledger.md` / `schema/prd-matrix.md` | `scripts/sync-prd.py` / `scripts/check-traceability.py`(层存在时才校验);新增/删除制品后的**回写义务与修复命令**见 `scripts/README.md` §2.2 |
 | 仓库层(全仓) | `schema/criteria.json` 的仓库层判据(`REPO-NO-CR` 行尾 CR / `REPO-NO-PLACEHOLDER` 冲突标记) | `bash scripts/ssdctl.sh criteria --repo`(随 `bash scripts/ssdctl.sh gate` 执行) |
 
 **调用方式**:用 `validate-spec` skill(它按层跑全部校验脚本),不要手拼脚本命令。脚本退出码是唯一判定依据:全部 `✓` 只说明**格式与追溯**合规;**能否进 `Ready` 由 `schema/criteria.json` 的判据决定**,由 `bash scripts/ssdctl.sh advance` 代写状态块与复审块(见 §3.3),既不由「✓ 的数量」决定,也不是人工敲状态行。
@@ -395,6 +395,14 @@ bash scripts/ssdctl.sh queue <artifact> [--json]
 
 # 复核(状态块与复审块是否自洽)
 bash scripts/ssdctl.sh verify <artifact>
+
+# 任务派发(Change 级;契约见 .swarm/requirements/round5-task-dispatch-system.md §6.8 —— 任务状态机与层状态机是两个轴,不混用)
+bash scripts/ssdctl.sh task scan [--plan <path>] [--json]
+bash scripts/ssdctl.sh task list [--plan <path>] [--json]
+bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
+bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
+bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
+bash scripts/ssdctl.sh task verify --plan <path> [--json]
 ```
 
 > `advance --dry-run` **只校验、不写文件**;`advance` 校验失败时**不写任何文件**(退出码 1)。
@@ -476,6 +484,7 @@ skill 定义放在仓内 `.agents/skills/<name>/SKILL.md`,随仓库一起分发;
 > - 维度 1.2:跨仓引用(增加"指向代码仓库"行)
 > - 维度 1.3:代码仓的本地 AGENTS(填入实际路径)
 > - 维度 2:项目信息(替换为实际项目)
+> - 维度 README:仓库根 `README.md`(按本仓事实改写三类陈述:**项目自述** —— 这仓是做什么的;**实例数量** —— 仓里有几份样例 / 实例制品;**门禁计数** —— 有几条门禁。门禁条数**不写死数字**,引用 `scripts/README.md` §2.2 的门禁清单)
 >
 > **fork 时保留**:维度 3 全部内容、维度 4 全部内容(可选)。
 

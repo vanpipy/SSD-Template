@@ -142,7 +142,8 @@ dsh:                                     # 扩展键: DSH agent 后端(本机唯
    不把 trailer 写成你没签过的名字,**也不写 `Reviewed-by: 待补` 这类占位 trailer** —— 没签署就整行不写(§8)。
 8. **不伪造证据**:不编造 SHA、行号、仓库标识、handle。查不到就不写该锚点(见 §8)。
 9. **不留占位符**:`{topic}` `{YYYY-MM-DD}` `{github-handle}` `{n}` `{code}` 等模板占位符必须替换为真实内容,
-   或把整行删掉。
+   或把整行删掉。**例外**:`{标识}/{路径}` 形态的**跨仓引用**(§7「跨仓引用带仓库标识」;§1.2 跨仓库引用约定)不是模板占位符 ——
+   按 `AGENTS.md` §1.1 登记的标识逐字写(如 `{B}/src/x.py`),不得替换成真实路径(机器判据只认模板里出现过的占位符字面量)。
 10. **不写业务代码**,不改外部代码仓内容。
 11. **不改裁判**:`scripts/**` 与门禁配置不改。发现门禁本身有 bug 就**报告**,不要改脚本求通过。
 12. **不手改自动生成块**:`README.md` 的 `<!-- prd-stats:begin -->` … `<!-- prd-stats:end -->` 区间,
@@ -320,6 +321,7 @@ bash scripts/ssdctl.sh advance <artifact> --to Ready          # 与 agent 完全
 | `scripts/check-md-schema.py` | **每次都跑** |
 | `scripts/check-traceability.py` | **每次都跑** |
 | `scripts/check-doc-links.py` | **每次都跑** |
+| `scripts/check-checklists.py` | **每次都跑** |
 | `scripts/check-repo-baseline.py` | 仅 Layer 2(且仓内登记了关联代码仓时) |
 | `scripts/sync-prd.py` | **每次都跑**(写模式, 幂等) |
 | `scripts/sync-prd.py --check` | 只读复查 |
@@ -329,6 +331,7 @@ bash scripts/ssdctl.sh advance <artifact> --to Ready          # 与 agent 完全
 | `bash scripts/ssdctl.sh gate` | **每次都跑** |
 | `bash scripts/ssdctl.sh scan --check` | **每次都跑** |
 | `bash scripts/ssdctl.sh criteria --repo` | 只跑仓库层判据(随 `gate` 执行时不必单独跑) |
+| `bash scripts/ssdctl.sh task verify --plan <plan>` | 仅当本轮有已派任务(任务状态 `Doing` / `Done`)时跑(越界检出,§13.6) |
 
 > **行尾 / 冲突标记由判据引擎仓库层判定**:「受版本控制的文件不得含 CR 字节」「不得残留冲突占位标记」这两条规则**没有独立脚本** ——
 > 它们是 `schema/criteria.json` 里的仓库层判据(`REPO-NO-CR` / `REPO-NO-PLACEHOLDER`),随 `bash scripts/ssdctl.sh gate` 执行,判定口径与 `gate` 同源。
@@ -359,7 +362,8 @@ bash scripts/ssdctl.sh advance <artifact> --to Ready          # 与 agent 完全
 严格照 `schema/**` 的模板产出:
 
 - **不增删章节**:标题文字照抄(`## 复审 (Review)` 不是 `## 复审`),不写模板外的章节。
-- **占位符清零**:所有 `{...}` 占位符替换为真实值;用不到的行(例如 Plan 的 `> **参考 Test Cases**:`)整行删除。
+- **占位符清零**:所有 `{...}` **模板占位符**替换为真实值;用不到的行(例如 Plan 的 `> **参考 Test Cases**:`)整行删除。
+  **例外**:`{标识}/{路径}` 形态的跨仓引用**不是**占位符(`AGENTS.md` §1.2),按 §1.1 登记的标识逐字写。
 - **状态块与复审块按 §5 的 4+4(+1 可选)行写**:`> **状态**` 必填;`> **状态主体**` / `> **状态时间**` / `> **状态依据**`
   与 `> **评审人**` / `> **评审日期**` / `> **评审结论**` / `> **评审方式**` 在 `Draft` 阶段允许缺省
   (复审段另有可选的 `> **已知问题**: <criterion-id> — <说明>` 行),
@@ -865,7 +869,7 @@ flowchart TB
 | 实现基线(可选) | Tech Design `## 实现基线` 段 + `scripts/check-repo-baseline.py` | ✓(有关联代码仓时) |
 
 **调用方式**:§6 表中标「**每次都跑**」的脚本全部返回 0(按层 / 按条件启用的脚本按其条件额外跑)→ 「可评审」。此后由 **agent** 调 `bash scripts/ssdctl.sh advance <artifact> --to <状态>` 推进状态(机器判据驱动 + 留痕);人类需要介入时**新增素材**或**在制品的 `## 复审 (Review)` 段写署名**,然后跑**同一条** `advance`,**不**手工改状态行。
-`bash scripts/ssdctl.sh` 的子命令全集:`scan` / `criteria` / `gate` / `advance` / `queue` / `verify`;`advance` 常用参数:`--to <Ready|Implemented|Deprecated>` / `--external <ref>` / `--actor agent:<id>` / `--dry-run`;退出码统一 `0` = 通过 / `1` = 存在违规 / `2` = 调用或环境错误。
+`bash scripts/ssdctl.sh` 的子命令清单只在 `AGENTS.md` §3.6 写一份,本节不复述;`advance` 常用参数:`--to <Ready|Implemented|Deprecated>` / `--external <ref>` / `--actor agent:<id>` / `--dry-run`;`task` 子命令族(Change 级任务派发)的命令清单见 `AGENTS.md` §3.6;退出码统一 `0` = 通过 / `1` = 存在违规 / `2` = 调用或环境错误。
 
 判据引擎的单元测试(CI 也跑这一条):
 `PY="$(bash scripts/ssdctl.sh --python)"; "$PY" -m unittest discover -s scripts/tests -t scripts/tests`
@@ -1208,6 +1212,8 @@ bash scripts/ssdctl.sh scan --json
 > 第 2 项的两个路径**逐字点名**,不要只写「别改自动生成块」—— 并行时 lane 只认得路径。
 > 第 4 项与 §8「交互式会话里提交由人自己做」是同一条规则的两个说法:**交互式会话**里提交由人做;
 > **本仓自主流水线**的工作区里,commit / push 只发生在 §3 第 15 条允许的专用分支上。两处都不得越界。
+> **两套 brief 不要混**:本节讲的是**板任务**的 brief(Lead 派工时点名);**任务轴**(Change 级)的任务书由
+> `bash scripts/ssdctl.sh task brief <plan> <task_id>` **机器渲染**(§13.6),不由人手写。
 
 ### 13.5 已知缺口(不掩饰)
 
@@ -1215,3 +1221,29 @@ bash scripts/ssdctl.sh scan --json
 - 本节目前是**可引用、不可强制**:swarm 侧对 git 写权限与写集**零机器强制**;能被机器核对的只有仓内门禁(`bash scripts/ssdctl.sh gate`)、制品状态块与复审段。把上游层登记为板任务依赖能否机器强制,取决于宿主,**当前未证实** ⇒ brief 是唯一保险。
 - **(历史)与已知代价**:2026-11-24 之前,仓内曾有 `control/` 控制平面(决定记录 / 状态快照 / 证据链),F9 裁决已整体删除。删除的代价是**机器不再能证明某个署名确系本人所写**(人工署名只以「复审段里有署名」的形式存在);这是「人与 agent 同一条流水线」的既定取舍(实施契约 R-11)。
 - 板任务 `status` 无枚举、宿主板实现不可读 ⇒ 降级映射(§13.3)按**最保守**取:任何板信号都**不直接**改制品状态,只允许**触发一次 advance 尝试**。
+
+### 13.6 Change 级任务派发(`task` 子命令族)
+
+> 契约(不入库):`.swarm/requirements/round5-task-dispatch-system.md`。本节只写**编排层怎么用**;判定细节与变更单在契约里。
+> 子命令清单**只在 `AGENTS.md` §3.6 写一份**(与 `scripts/README.md` §2.1 同一条规矩),本节不复述。
+
+§13.2 的「层级派发」是**层 = 调度单元**(一个 PRD / TD / Plan 制品)。本节是它的**下一级**:
+**Change = 并行单元**(Plan 变更索引表里的每一行 = 一个实施任务)。**两个轴不混用**:
+
+| 轴 | 粒度 | 状态词表 | 唯一写入口 |
+|---|---|---|---|
+| **层**(§5 / §13.2) | 一个制品 | `Draft` / `Ready` / `Implemented` / `Deprecated` | `bash scripts/ssdctl.sh advance <artifact> --to <…>` |
+| **任务**(本节) | Plan 变更索引表的一行 | `Todo` / `Doing` / `Done` / `Blocked` / `Dropped` | `bash scripts/ssdctl.sh task advance <plan> <task_id> --to <…>` |
+
+**编排层拿什么 / 不拿什么**:
+
+- **资格只看 `task scan --json` 的 `dispatchable`**(逐任务:层已 `Ready` + 自己 `Todo` + 依赖全 `Done` + 同提交组无人占用 + 写集不与占用写集相交)。每个 `false` 分支都带**指名原因** —— 编排层**不得另造谓词**(与 §13.2 同一条纪律:两个权威源必然分叉)。
+- **本轮派哪几个 = `task dispatch-plan`**(排序键 = Plan 表行号升序;`--max-concurrency` 只影响本轮取几个,被挡下的仍 `dispatchable=true` + 原因「本轮并发上限 N」)。派发单**不落盘** ⇒ 同一输入逐字节可重算 ⇒ 派发决策可 diff、可复查。
+- **任务书 = `task brief` 机器渲染**(不手写):同 `(task_id, attempt)` ⇒ 逐字节同文本;`attempt > 0` 只发续跑指引 + 状态摘要,不重发全量任务书;未定义变量 ⇒ 渲染失败并指名变量名(**不许半成品**)。
+- **状态只由 `task advance` 写**(与 §3 第 2 条同一条纪律:手改状态格 = 违规)。**`claim` 不是独立命令** —— 它就是 `task advance --to Doing` 的 CAS(仅当当前态为 `Todo` 才成功)。
+- **`--to Done` 会先做三合取检查**(机器腿 ∩ 人工腿 ∩ 越界腿):任一不满足 ⇒ **退出码 1 + 指名缺哪条**,**不写状态格**。`--evidence` 必填。
+- **人工署名不在状态格里**:人工把署名写在制品的 `## 复审 (Review)` 段(与 §3.3 同一条通道);`--actor human:<name>` 只声明「本次由谁发起」,**不代表人已签**。
+
+**这套命令不做什么**(避免被当成常驻调度器):**不派发、不回收、不续跑 worker**;不做看板同步;不做 tracker CRUD;**不做常驻 daemon**。轮次由编排层每轮显式驱动(人机共驾),仓内自己不会跑起来。
+
+**已知限制**:共享工作区 ⇒ 越界检出只能发现「越出**全部**已声明写集」的改动,**无法归属到具体 lane**。
