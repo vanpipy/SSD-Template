@@ -12,12 +12,16 @@ IF-5 越界路径形态;REQ-1..REQ-3 的判别点)。
 4. 新账本行(指纹基线)能点名「claim 之后才改」的文件(REQ-3);
 5. 写集切分只有一份实现(IF-2)。
 
-本模块只依赖标准库 + `unittest.mock`:git 交互处一律打桩,任何位置可跑。
+本模块只依赖标准库 + `unittest.mock`:git 交互处默认打桩;需要真 git 拓扑的用例
+(`NestedRepoDirtyCollectionTest` / `OwnGitRootBaselineScopeTest`)在临时目录里
+`git init`,不依赖任何外部仓。
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -530,6 +534,94 @@ class NestedRepoDirtyCollectionTest(unittest.TestCase):
             dirty,
             "未登记的嵌套仓不在跳过名单里(不静默忽略)",
         )
+
+
+class OwnGitRootBaselineScopeTest(unittest.TestCase):
+    """R13-D1:旧账本行的目录条目不得对「独立登记仓的仓根」授予子树豁免。
+
+    夹具用**真 git**(同 `NestedRepoDirtyCollectionTest` 的做法):A 仓 `<base>/sdd`
+    自带 `.git`(⇒ 独立仓),B 仓 = `<base>`。旧账本行里的 `sdd/` 解析出的候选目录
+    正是 A 仓的仓根 ⇒ 该子树改由 **A 仓自己的 git 状态**逐文件裁决 ⇒ A 仓内的
+    文件不再被豁免(旧行为:整棵子树永久免检,越界腿对它永久漏检)。
+
+    对照:普通子目录(不是任何仓根)的旧目录条目**仍**覆盖其子树
+    ⇒ Round 10 的「旧账本行不产生大面积越界」不回归。
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.fixture = _Fixture(self.base)
+        self.root = self.fixture.root
+        self._git("init", str(self.base))
+        self._git("init", str(self.root))
+        self.inside = self.fixture.make("sdd/scripts/lib/x.py", "x\n")
+        self.plain = self.fixture.make("sdd/plain/inner.py", "p\n")
+        self.rogue = self.fixture.make("b_side.txt", "rogue\n")
+
+    def _git(self, *args: str) -> str:
+        completed = subprocess.run(
+            ["git", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        return completed.stdout
+
+    def _changed(self, dirty: tuple[str, ...]) -> list[str]:
+        return commands_mod._task_changed_paths(
+            self.root, [_Task("T-2026-11-29-1")], dirty
+        )
+
+    def test_own_git_root_entry_no_longer_exempts_the_subtree(self) -> None:
+        self.fixture.legacy_row(("sdd/",))
+        changed = self._changed((_abs(self.inside), _abs(self.rogue)))
+        self.assertIn(
+            _abs(self.inside),
+            changed,
+            "独立仓的仓根不得再按子树豁免(该子树由该仓自己的 git 状态裁决)",
+        )
+        self.assertIn(_abs(self.rogue), changed)
+
+    def test_plain_subdirectory_entry_still_exempts_its_subtree(self) -> None:
+        self.fixture.legacy_row(("plain/",))
+        changed = self._changed((_abs(self.plain), _abs(self.rogue)))
+        self.assertNotIn(_abs(self.plain), changed, "普通目录的旧条目仍覆盖其子树")
+        self.assertEqual([_abs(self.rogue)], changed)
+
+    def test_dropped_prefix_is_reported_with_entry_and_repo_id(self) -> None:
+        self.fixture.legacy_row(("sdd/",))
+        _exact, prefixes, _digests, dropped = commands_mod._task_baseline_state(
+            self.root, [_Task("T-2026-11-29-1")]
+        )
+        self.assertEqual((), prefixes, "独立仓的仓根不得进前缀集")
+        self.assertEqual((("sdd/", "A", _abs(self.root)),), dropped)
+
+    def test_verify_payload_names_the_dropped_prefix(self) -> None:
+        self.fixture.legacy_row(("sdd/",))
+        args = mock.Mock(plan=None, json=True)
+        buffer = io.StringIO()
+        with mock.patch.object(
+            commands_mod, "_task_plan_file", return_value=self.root / "plan.md"
+        ), mock.patch.object(
+            commands_mod, "_task_read_plan", return_value=("plan\n", "plan.md")
+        ), mock.patch.object(
+            commands_mod, "_task_records", return_value=[_Task("T-2026-11-29-1")]
+        ), mock.patch.object(
+            commands_mod,
+            "_task_dirty_files_with_warnings",
+            return_value=((_abs(self.rogue),), ()),
+        ), contextlib.redirect_stdout(buffer):
+            code = commands_mod.cmd_task_verify(self.root, args)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(1, code)
+        self.assertEqual(["B:b_side.txt"], payload["out_of_bounds"])
+        joined = " ".join(payload["warnings"])
+        self.assertIn("sdd/", joined)
+        self.assertIn("A", joined)
 
 
 if __name__ == "__main__":  # pragma: no cover - 手动跑

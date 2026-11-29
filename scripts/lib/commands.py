@@ -1393,6 +1393,31 @@ def _task_status_paths(payload: str) -> list[str]:
     return paths
 
 
+def _task_is_own_git_root(local: Path, git_root: Path | None) -> bool:
+    """登记仓自带 `.git`(本地路径就是自己的 git 根)⇒ 它是一个**独立仓**。
+
+    R11-D1(采集跳过嵌套仓目录条目)与 R13-D1(旧基线不豁免独立仓子树)共用这一份
+    判定:两处名单必须一致,否则采集跳过名单与豁免名单会分叉。
+    """
+    return git_root is not None and _task_abs(git_root) == _task_abs(local)
+
+
+def _task_own_git_roots(root: Path) -> dict[str, str]:
+    """登记仓中「自带 `.git`」的仓根:绝对路径 → 仓库标识(R13-D1)。
+
+    独立仓在父仓视角下只是一条目录条目(`?? 目录/`),它的内容由**该仓自己的
+    git 状态**逐文件给出 ⇒ 旧账本行里的同名目录条目不得再对子树授予豁免。
+    """
+    roots: dict[str, str] = {}
+    for spec in _task_repo_specs(root):
+        local = spec.local_path
+        if not local.exists():
+            continue
+        if _task_is_own_git_root(local, _task_git_root(local)):
+            roots[_task_abs(local)] = spec.id
+    return roots
+
+
 def _task_repo_dirty(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """逐仓采集脏文件(绝对路径)+ 采集告警(R10-D3)。
 
@@ -1416,7 +1441,7 @@ def _task_repo_dirty(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
         git_roots.append((spec, _task_git_root(local)))
     nested: set[str] = set()
     for spec, git_root in git_roots:
-        if git_root is not None and _task_abs(git_root) == _task_abs(spec.local_path):
+        if _task_is_own_git_root(spec.local_path, git_root):
             nested.add(_task_abs(spec.local_path))
     collected: set[str] = set()
     warnings: list[str] = []
@@ -1532,12 +1557,17 @@ def _task_file_digest(path: Path) -> str | None:
 
 def _task_baseline_state(
     root: Path, records
-) -> tuple[set[str], tuple[str, ...], dict[str, str | None]]:
-    """基线三件套:精确覆盖的绝对路径 / 覆盖子树的目录前缀 / 内容指纹表。
+) -> tuple[
+    set[str], tuple[str, ...], dict[str, str | None], tuple[tuple[str, str, str], ...]
+]:
+    """基线四件套:精确覆盖的绝对路径 / 覆盖子树的目录前缀 / 内容指纹表 / 被丢弃的旧目录前缀。
 
     - **新 attempt 行**(写了 `baseline_paths`):绝对路径精确覆盖 + `baseline_digests` 指纹;
     - **旧 attempt 行**(只有 `baseline_files`):按「候选根解析 + 存在即保留」解释,
-      条目若指向**目录** ⇒ 覆盖其子树(前缀覆盖)(Lead 追加要求 / IF-4 兼容分支)。
+      条目若指向**目录** ⇒ 覆盖其子树(前缀覆盖)(Lead 追加要求 / IF-4 兼容分支);
+    - **例外(R13-D1)**:旧条目解析出的目录若正是**登记仓中自带 `.git` 的仓根**
+      ⇒ 该子树改由该仓自己的 git 状态逐文件裁决 ⇒ **不授予子树豁免**
+      (否则整棵子树永久免检),并作为**指名告警**上报(条目文本 / 仓库标识 / 绝对路径)。
     """
     ids = {record.task_id for record in records}
     exact: set[str] = set()
@@ -1554,13 +1584,20 @@ def _task_baseline_state(
                 digests[_task_abs(Path(path))] = digest
         else:
             legacy.extend(item.baseline_files or ())
+    own_roots = _task_own_git_roots(root)
+    dropped: dict[tuple[str, str, str], None] = {}
     for entry in legacy:
         for candidate in _task_legacy_candidates(root, entry):
+            key = _task_abs(candidate)
             if candidate.is_dir():
-                prefixes.add(_task_abs(candidate))
+                repo_id = own_roots.get(key)
+                if repo_id is not None:
+                    dropped[(entry, repo_id, key)] = None
+                    continue
+                prefixes.add(key)
             else:
-                exact.add(_task_abs(candidate))
-    return exact, tuple(sorted(prefixes)), digests
+                exact.add(key)
+    return exact, tuple(sorted(prefixes)), digests, tuple(dropped)
 
 
 def _task_changed_paths(root: Path, records, dirty: tuple[str, ...]) -> list[str]:
@@ -1569,7 +1606,7 @@ def _task_changed_paths(root: Path, records, dirty: tuple[str, ...]) -> list[str
     基线覆盖但**内容指纹变了**的文件仍算本轮改动(REQ-3 / F12):早于 claim
     的改动不得永久免检,claim 之后的改动必须被点名。
     """
-    exact, prefixes, digests = _task_baseline_state(root, records)
+    exact, prefixes, digests, _dropped = _task_baseline_state(root, records)
     changed: list[str] = []
     for raw in dirty:
         path = Path(raw)
@@ -2507,7 +2544,18 @@ def cmd_task_verify(root: Path, args) -> int:
     allowed_specs = _task_allowed_write_sets(root, records)
     allowed_paths = _task_allowed_write_paths(root, records)
     out_of_bounds = [path for path in changed if path not in allowed_paths]
-    baseline_paths, baseline_prefixes, _ = _task_baseline_state(root, records)
+    baseline_paths, baseline_prefixes, _, dropped = _task_baseline_state(root, records)
+    # 旧基线的语义改判(R13-D1):旧目录条目若指向登记仓中自带 `.git` 的仓根,
+    # 该子树已改由该仓自己的 git 状态裁决 ⇒ 指名告警(进机器可读通道)。
+    baseline_warnings = [
+        (
+            f"旧账本行的目录条目 `{entry}` 指向登记仓 {repo_id} 的仓根({abs_path});"
+            f"该子树改由 {repo_id} 仓自身的 git 状态裁决,不再按子树豁免(R13-D1)"
+        )
+        for entry, repo_id, abs_path in dropped
+    ]
+    for message in baseline_warnings:
+        _task_warn(f"基线语义告警: {message}")
     allowed_forms = {_task_normalize_write_spec(spec) for spec in allowed_specs}
     allowed_forms.update(_task_display_path(root, path) for path in baseline_paths)
     # 旧格式账本行的**目录级**基线条目也要进允许写集(R10-E8):否则
@@ -2524,9 +2572,10 @@ def cmd_task_verify(root: Path, args) -> int:
         "allowed_write_sets": sorted(allowed_forms),
         "out_of_bounds": [_task_display_path(root, path) for path in out_of_bounds],
         "ok": not out_of_bounds,
-        # 采集告警(登记仓不可用 / 不是 git 仓 / 采集失败)进**机器可读通道**:
-        # 否则该仓被静默当空集,越界腿对它永久漏检(R10-E7)。
-        "warnings": list(collect_warnings),
+        # 告警进**机器可读通道**:① 采集告警(登记仓不可用 / 不是 git 仓 / 采集失败)
+        # —— 否则该仓被静默当空集,越界腿对它永久漏检(R10-E7);
+        # ② 基线语义改判(R13-D1:旧目录条目指向独立仓的仓根 ⇒ 不再按子树豁免)。
+        "warnings": [*collect_warnings, *baseline_warnings],
     }
     if getattr(args, "json", False):
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
