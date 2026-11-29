@@ -41,7 +41,35 @@ CORPUS_PATH = TESTS_DIR / "fixtures" / "sync-prd-corpus.json"
 BASH_GATE = SCRIPTS_DIR / "sync-prd.sh"
 PY_GATE = SCRIPTS_DIR / "sync-prd.py"
 
-BASH = os.environ.get("SSDCTL_BASH") or r"C:\Program Files\Git\bin\bash.exe"
+
+def _bash() -> str | None:
+    """找一个可用的 bash(找不到 ⇒ None ⇒ 跳过 POSIX 形态归一化, 不假装通过)。
+
+    写死 Windows 的 Git Bash 路径会让 CI(ubuntu)上的 `subprocess.run` 抛
+    FileNotFoundError —— 那些用例是在取临时根的 POSIX 形态, 不是在跑原件。
+    Windows 上只有 Git Bash 能给出 `/c/...` 形态;POSIX 机器上 `pwd` 与原生
+    路径同形,故只需 PATH 里的 bash。
+
+    `SSDCTL_BASH` 覆盖值必须真实存在, 否则忽略并回落平台候选 —— 一个失效的
+    覆盖值不该让 POSIX 形态静默消失(那会让 golden 比对少比一个变体)。
+    """
+    override = os.environ.get("SSDCTL_BASH")
+    if override and os.path.exists(override):
+        return override
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if os.path.exists(candidate):
+                return candidate
+        return None
+    return shutil.which("bash")
+
+
+BASH = _bash()
+
+
 NEEDS_ORIGINAL = "bash 原件已删除(R-4 集成阶段)"
 
 STAMP_RE = re.compile(r"统计时间: \d{4}-\d{2}-\d{2} \d{2}:\d{2}")
@@ -520,12 +548,22 @@ _POSIX_CACHE: dict[str, str] = {}
 
 
 def posix_of(root: Path) -> str:
+    """临时根的 POSIX 形态;拿不到 bash(或 bash 跑不动)就退化为空串。
+
+    空串 ⇒ canon 侧的 `if variant:` 分支跳过该变体 ⇒ 不假装通过。
+    """
     key = str(root)
     if key not in _POSIX_CACHE:
-        proc = subprocess.run(
-            [BASH, "-c", f'cd "{root}" && pwd'], capture_output=True
-        )
-        _POSIX_CACHE[key] = proc.stdout.decode("utf-8", "replace").strip()
+        value = ""
+        if BASH:
+            try:
+                proc = subprocess.run(
+                    [BASH, "-c", f'cd "{root}" && pwd'], capture_output=True, timeout=30
+                )
+                value = proc.stdout.decode("utf-8", "replace").strip()
+            except (OSError, subprocess.SubprocessError):
+                value = ""
+        _POSIX_CACHE[key] = value
     return _POSIX_CACHE[key]
 
 

@@ -36,7 +36,35 @@ REPO = Path(__file__).resolve().parents[2]
 PORT = REPO / "scripts" / "check-repo-baseline.py"
 ORIGINAL = REPO / "scripts" / "check-repo-baseline.sh"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "baseline-corpus.json"
-BASH = r"C:\Program Files\Git\bin\bash.exe"
+
+
+def _bash() -> str | None:
+    """找一个可用的 bash(找不到 ⇒ None ⇒ 跳过 POSIX 形态归一化, 不假装通过)。
+
+    写死 Windows 的 Git Bash 路径会让 CI(ubuntu)上的 `subprocess.run` 抛
+    FileNotFoundError —— 那些用例是在取临时根的 POSIX 形态, 不是在跑原件。
+    Windows 上只有 Git Bash 能给出 `/c/...` 形态;POSIX 机器上 `pwd` 与原生
+    路径同形,故只需 PATH 里的 bash。
+
+    `SSDCTL_BASH` 覆盖值必须真实存在, 否则忽略并回落平台候选 —— 一个失效的
+    覆盖值不该让 POSIX 形态静默消失(那会让 golden 比对少比一个变体)。
+    """
+    override = os.environ.get("SSDCTL_BASH")
+    if override and os.path.exists(override):
+        return override
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if os.path.exists(candidate):
+                return candidate
+        return None
+    return shutil.which("bash")
+
+
+BASH = _bash()
+
 
 #: 基线复核天数的归一化(天数随「今天」漂移 ⇒ 不能进 golden)。
 AGE_RE = re.compile(r"(基线已 )[0-9]+( 天未复核)")
@@ -164,14 +192,31 @@ def stage_port(root: Path, source: str | None = None) -> None:
 
 
 def posix_root(root: Path) -> str:
-    """问 bash 要临时根的 POSIX 形态(Git Bash 下是 `/c/Users/...`)。"""
-    if not os.path.exists(BASH):
+    """问 bash 要临时根的 POSIX 形态(Git Bash 下是 `/c/Users/...`)。
+
+    拿不到 bash(或 bash 跑不动)就退化为空串 ⇒ canon 侧 `if variant:` 跳过
+    该变体 ⇒ 不假装通过。
+    """
+    if not BASH:
         return ""
     try:
-        proc = subprocess.run([BASH, "-c", f'cd "{root}" && pwd'], capture_output=True)
-    except OSError:
+        proc = subprocess.run(
+            [BASH, "-c", f'cd "{root}" && pwd'], capture_output=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
         return ""
     return proc.stdout.decode("utf-8", "replace").strip()
+
+
+def child_env() -> dict:
+    """端口子进程的环境:钉死 NO_COLOR。
+
+    端口的着色规则与被删的 bash 原件逐字一致(**只有** NO_COLOR=1 才不上色),
+    而仓内 golden 采集自无色环境 ⇒ 不钉这个变量, 断言结果会随「跑测试的机器
+    有没有设 NO_COLOR」漂移(CI runner 不设 ⇒ 端口输出带 ANSI 码 ⇒ 与纯文本
+    golden 不匹配 ⇒ 67 条假红)。
+    """
+    return {**os.environ, "NO_COLOR": "1"}
 
 
 def run_port(root: Path, args: list[str]) -> tuple[int, bytes, bytes]:
@@ -179,13 +224,17 @@ def run_port(root: Path, args: list[str]) -> tuple[int, bytes, bytes]:
         [sys.executable, "scripts/check-repo-baseline.py", *args],
         cwd=str(root),
         capture_output=True,
+        env=child_env(),
     )
     return proc.returncode, proc.stdout, proc.stderr
 
 
 def run_bash(root: Path, args: list[str]) -> tuple[int, bytes, bytes]:
     proc = subprocess.run(
-        [BASH, "scripts/check-repo-baseline.sh", *args], cwd=str(root), capture_output=True
+        [BASH, "scripts/check-repo-baseline.sh", *args],
+        cwd=str(root),
+        capture_output=True,
+        env=child_env(),
     )
     return proc.returncode, proc.stdout, proc.stderr
 

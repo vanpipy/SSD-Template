@@ -36,7 +36,35 @@ REPO = Path(__file__).resolve().parents[2]
 PORT = REPO / "scripts" / "check-traceability.py"
 ORIGINAL = REPO / "scripts" / "check-traceability.sh"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "traceability-corpus.json"
-BASH = r"C:\Program Files\Git\bin\bash.exe"
+
+
+def _bash() -> str | None:
+    """找一个可用的 bash(找不到 ⇒ None ⇒ 跳过 POSIX 形态归一化, 不假装通过)。
+
+    写死 Windows 的 Git Bash 路径会让 CI(ubuntu)上的 `subprocess.run` 抛
+    FileNotFoundError —— 那些用例是在取临时根的 POSIX 形态, 不是在跑原件。
+    Windows 上只有 Git Bash 能给出 `/c/...` 形态;POSIX 机器上 `pwd` 与原生
+    路径同形,故只需 PATH 里的 bash。
+
+    `SSDCTL_BASH` 覆盖值必须真实存在, 否则忽略并回落平台候选 —— 一个失效的
+    覆盖值不该让 POSIX 形态静默消失(那会让 golden 比对少比一个变体)。
+    """
+    override = os.environ.get("SSDCTL_BASH")
+    if override and os.path.exists(override):
+        return override
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files (x86)\Git\bin\bash.exe",
+        ):
+            if os.path.exists(candidate):
+                return candidate
+        return None
+    return shutil.which("bash")
+
+
+BASH = _bash()
+
 
 IDENT = [
     ("check-naming.sh", "{GATE}"),
@@ -143,14 +171,34 @@ def stage_gates(root):
 
 
 def posix_root(root):
-    if not os.path.exists(BASH):
+    """临时根的 POSIX 形态(Windows 上是 Git Bash 的 `/c/...`);拿不到就退化为空串。
+
+    空串 ⇒ canon 侧的 `if variant:` 分支跳过该变体 ⇒ 不假装通过。
+    """
+    if not BASH:
         return ""
-    proc = subprocess.run([BASH, "-c", 'cd "%s" && pwd' % root], capture_output=True)
+    try:
+        proc = subprocess.run(
+            [BASH, "-c", 'cd "%s" && pwd' % root], capture_output=True, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
     return proc.stdout.decode("utf-8", "replace").strip()
 
 
+def child_env():
+    """端口子进程的环境:钉死 NO_COLOR。
+
+    端口的着色规则与被删的 bash 原件逐字一致(**只有** NO_COLOR=1 才不上色),
+    而仓内 golden 采集自无色环境 ⇒ 不钉这个变量, 断言结果会随「跑测试的机器
+    有没有设 NO_COLOR」漂移(CI runner 不设 ⇒ 端口输出带 ANSI 码 ⇒ 与纯文本
+    golden 不匹配 ⇒ 67 条假红)。
+    """
+    return {**os.environ, "NO_COLOR": "1"}
+
+
 def _run(cmd, root):
-    proc = subprocess.run(cmd, cwd=str(root), capture_output=True)
+    proc = subprocess.run(cmd, cwd=str(root), capture_output=True, env=child_env())
     return (proc.returncode,
             proc.stdout.decode("utf-8", "replace"),
             proc.stderr.decode("utf-8", "replace"))
