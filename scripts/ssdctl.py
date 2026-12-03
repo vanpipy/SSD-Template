@@ -18,7 +18,9 @@
     python scripts/ssdctl.py task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped>
                                      [--actor agent:<id>|human:<name>] [--evidence <ref>]
                                      [--attempt N] [--session <id>] [--dry-run]
-    python scripts/ssdctl.py task verify --plan <path> [--json]
+    python scripts/ssdctl.py task verify --plan <path> [--timeout <秒>] [--json]
+    python scripts/ssdctl.py task reconcile [--plan <path>] [--timeout <秒>] [--reclaim]
+                                     [--actor agent:<id>|human:<name>] [--dry-run] [--json]
 
 F9(单载体):仓内**没有控制平面**。状态与评审的唯一权威载体 = 制品本身;
 人与 agent 跑的是**同一条** `advance` —— 差异只在署名来源:
@@ -95,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
             ("brief", "渲染单个任务的下发简报"),
             ("advance", "推进任务状态(状态格的唯一写入口)"),
             ("verify", "检出超出声明写集的改动"),
+            ("reconcile", "列出停滞的 Doing 任务(默认只列;--reclaim 才回收)"),
         )
     }
 
@@ -129,7 +132,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     task_verify = task_parsers["verify"]
     task_verify.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
+    task_verify.add_argument("--timeout", type=int, default=None, help="停滞阈值(秒);缺省 86400,可用环境变量 SSD_TASK_STALL_TIMEOUT_SECONDS 覆盖")
     task_verify.add_argument("--json", action="store_true", help="输出 JSON")
+
+    task_reconcile = task_parsers["reconcile"]
+    task_reconcile.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
+    task_reconcile.add_argument("--timeout", type=int, default=None, help="停滞阈值(秒);缺省 86400,可用环境变量 SSD_TASK_STALL_TIMEOUT_SECONDS 覆盖")
+    task_reconcile.add_argument("--reclaim", action="store_true", help="把停滞任务推进到 Blocked(走 task advance 同一条写路径)")
+    task_reconcile.add_argument("--actor", default=None, help="操作者(agent:<id> 或 human:<name>)")
+    task_reconcile.add_argument("--session", default=None, help="会话 id(记进 attempt 账本)")
+    task_reconcile.add_argument("--dry-run", action="store_true", help="只列不写")
+    task_reconcile.add_argument("--json", action="store_true", help="输出 JSON")
 
     return parser
 
@@ -165,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
             "brief": commands.cmd_task_brief,
             "advance": commands.cmd_task_advance,
             "verify": commands.cmd_task_verify,
+            "reconcile": commands.cmd_task_reconcile,
         }[args.task_command]
     else:
         handler = {

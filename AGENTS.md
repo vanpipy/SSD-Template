@@ -402,10 +402,13 @@ bash scripts/ssdctl.sh task list [--plan <path>] [--json]
 bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
 bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
 bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
-bash scripts/ssdctl.sh task verify --plan <path> [--json]
+bash scripts/ssdctl.sh task verify --plan <path> [--timeout <秒>] [--json]
+bash scripts/ssdctl.sh task reconcile [--plan <path>] [--timeout <秒>] [--reclaim] [--actor agent:<id>|human:<name>] [--dry-run] [--json]
 ```
 
 > `advance --dry-run` **只校验、不写文件**;`advance` 校验失败时**不写任何文件**(退出码 1)。
+> **写盘安全**:状态格与制品状态块走**原子替换**(同目录临时文件 + `os.replace`);写盘前**重读比对**决策输入(目标制品 + 层判据集 + per-Change 判据集),漂移 ⇒ **拒绝写入**(退出码 1、零写入、指名漂移了哪个输入)。任务侧的写序 = **attempt 账本先写、状态格后写**(账本 append-only、缺行不可补写;状态格是投影,可重跑续上)。
+> **停滞与回收**:停在 `Doing` 且 attempt 账本静默超过阈值(缺省 24 小时;`--timeout` 或环境变量 `SSD_TASK_STALL_TIMEOUT_SECONDS` 覆盖)的任务会被检出,在 `task verify --json` 的 `warnings` 通道逐项指名(载荷键集合不变);`task reconcile` 默认只列(零写入),`--reclaim` 才回收到 `Blocked`(证据 `stalled:<最后活动时间>`,基线沿用原 attempt),回收走**同一条写路径**。
 > `--actor` 只接受 `agent:<id>`;**人工署名请写在制品的 `## 复审 (Review)` 段内**(复审块非空时 `advance` 原样保留,永不覆盖)。
 > `--external <ref>` 提供 `Implemented` / `Deprecated` 所需的**外部事实**依据(也可写在制品正文里)。
 > **(历史)**:原「人工决定记录」通道(`decide` 子命令 / `advance --decision` / `evidence` 子命令)已于 2026-11-24 的 F9 裁决**删除**。

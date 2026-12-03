@@ -52,7 +52,15 @@ MACHINE_FIELDS = (
 )
 
 #: `task` 子命令族的名字(`WORKFLOW.md` 里不得出现它们的清单副本)。
-TASK_FAMILY_NAMES = ("scan", "list", "dispatch-plan", "brief", "advance", "verify")
+TASK_FAMILY_NAMES = (
+    "scan",
+    "list",
+    "dispatch-plan",
+    "brief",
+    "advance",
+    "verify",
+    "reconcile",
+)
 
 
 # --------------------------------------------------------------------------

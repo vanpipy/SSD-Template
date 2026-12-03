@@ -29,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -843,6 +844,265 @@ class BriefReviewMaterialCliTests(TaskCliTestCase):
         self.assertIn("(无)", body)
         self.assertNotIn("判定方: 人(", text)
         self.assertIn("`V-1` — 判定方: 无(", text)
+
+
+def _ledger_rows(repo: Path) -> list[dict]:
+    """读 attempt 账本的所有行(JSONL);账本不存在 ⇒ 空列表。"""
+    path = Path(repo) / commands.ledger_mod.LEDGER_REL_PATH
+    if not path.is_file():
+        return []
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def _task_state(repo: Path, task_id: str) -> str:
+    """读任务的当前状态(走只读的 `task scan --json`)。"""
+    buffer = io.StringIO()
+    with contextlib.redirect_stdout(buffer):
+        code = commands.cmd_task_scan(
+            repo, SimpleNamespace(plan=SAMPLE_PLAN_REL, json=True)
+        )
+    if code != 0:
+        return ""
+    for row in json.loads(buffer.getvalue())["tasks"]:
+        if row["task_id"] == task_id:
+            return row["state"]
+    return ""
+
+
+class TaskAdvanceWriteSafetyTests(TaskCliTestCase):
+    """S1/S4(任务侧):写盘前重读比对 + 账本先写 + 原子落盘(契约 §6.12)。
+
+    判别点:旧实现「先写状态格、后写账本、整文件覆盖」——
+    ① 校验期间被并发改动的 Plan 被静默覆盖(没有快照 ⇒ 不可检出);
+    ② 账本写失败时状态格已写 ⇒ 终态卡死(`Done` 不可再迁移,只能手改 Plan);
+    ③ 写盘不是原子替换 ⇒ 进程在中途被杀会留半截文件。
+    """
+
+    def test_atomic_write_replaces_the_file_and_leaves_no_temporary_behind(self):
+        """原子替换:内容换成新的,且不留 `.tmp-` 临时文件。"""
+        target = Path(self.tmp) / "atomic.txt"
+        target.write_bytes(b"old")
+        commands._atomic_write_bytes(target, b"new")
+        self.assertEqual(target.read_bytes(), b"new")
+        leftovers = [item.name for item in Path(self.tmp).iterdir() if ".tmp-" in item.name]
+        self.assertEqual(leftovers, [])
+
+    def test_concurrent_edit_during_validation_refuses_the_write(self):
+        """校验期间改了 Plan ⇒ 拒绝写入(退出码非 0、账本零行、状态格未推进)。"""
+        repo = self.make_sample_repo()
+        plan_path = Path(repo) / SAMPLE_PLAN_REL
+        original = self.plan_text(repo, SAMPLE_PLAN_REL)
+
+        def mutate(*_args, **_kwargs):
+            plan_path.write_text(original + "\n<!-- 并发改动 -->\n", encoding="utf-8")
+            return []
+
+        with mock.patch.object(commands, "_task_claim_problems", side_effect=mutate):
+            code, _out, err = self.advance(repo, SAMPLE_TASK_ID, to="Doing")
+
+        self.assertNotEqual(code, 0)
+        self.assertIn("快照漂移", err)
+        self.assertIn(SAMPLE_PLAN_REL, err)
+        self.assertIn("账本未写", err)
+        self.assertEqual(_ledger_rows(repo), [], "拒绝写入时账本必须零行")
+        self.assertIn("<!-- 并发改动 -->", self.plan_text(repo, SAMPLE_PLAN_REL))
+        self.assertEqual(_task_state(repo, SAMPLE_TASK_ID), "Todo")
+
+    def test_state_cell_write_failure_keeps_the_ledger_row_and_names_the_retry(self):
+        """状态格写失败 ⇒ 账本已在(缺行不可补写),且消息指名「重跑续上」。"""
+        repo = self.make_sample_repo()
+        with green_machine_leg(), mock.patch.object(
+            commands, "_atomic_write_bytes", side_effect=OSError("disk full")
+        ):
+            code, _out, err = self.advance(repo, SAMPLE_TASK_ID, to="Doing")
+
+        self.assertNotEqual(code, 0)
+        self.assertIn("attempt 已入账本", err)
+        self.assertIn("状态格未写", err)
+        rows = _ledger_rows(repo)
+        self.assertEqual(len(rows), 1, "账本先写 ⇒ 状态格写失败时账本也应有 1 行")
+        self.assertEqual(_task_state(repo, SAMPLE_TASK_ID), "Todo")
+
+    def test_ledger_failure_leaves_the_state_cell_untouched(self):
+        """账本写失败 ⇒ 状态格**不写**(半写防护):缺行不可补,缺格可续。"""
+        repo = self.make_sample_repo()
+        with green_machine_leg(), mock.patch.object(
+            commands.ledger_mod,
+            "append_attempt",
+            side_effect=commands.ledger_mod.LedgerError("boom"),
+        ):
+            code, _out, err = self.advance(repo, SAMPLE_TASK_ID, to="Doing")
+
+        self.assertNotEqual(code, 0)
+        self.assertIn("状态格未写", err)
+        self.assertEqual(_ledger_rows(repo), [])
+        self.assertEqual(_task_state(repo, SAMPLE_TASK_ID), "Todo")
+
+
+class TaskStallReconcileTests(TaskCliTestCase):
+    """S2:停滞检测 + `task reconcile` 回收(契约 §6.8 的回收面)。
+
+    判别点:旧实现没有停滞检测(停在 `Doing` 的任务永远占槽、无人回收),
+    也没有回收面(状态格唯一写者之外没有第二条回收路径)。
+    """
+
+    OLD_STAMP = "2020-01-01T00:00:00+00:00"
+
+    def make_stalled_repo(self) -> Path:
+        """造一个「停在 `Doing` 且账本静默很久」的仓。"""
+        repo = self.make_sample_repo()
+        with green_machine_leg():
+            code, _out, err = self.advance(repo, SAMPLE_TASK_ID, to="Doing")
+            self.assertEqual(code, 0, err)
+        path = Path(repo) / commands.ledger_mod.LEDGER_REL_PATH
+        rows = [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        rows[-1]["started_at"] = self.OLD_STAMP
+        rows[-1]["ended_at"] = ""
+        path.write_text(
+            "".join(
+                json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows
+            ),
+            encoding="utf-8",
+        )
+        return repo
+
+    def reconcile(self, repo: Path, **kwargs) -> tuple[int, str, str]:
+        payload = {
+            "plan": SAMPLE_PLAN_REL,
+            "timeout": 60,
+            "reclaim": False,
+            "actor": None,
+            "session": None,
+            "dry_run": False,
+            "json": True,
+        }
+        payload.update(kwargs)
+        return self.call(commands.cmd_task_reconcile, repo, **payload)
+
+    def task_state(self, repo: Path, task_id: str = SAMPLE_TASK_ID) -> str:
+        return _task_state(repo, task_id)
+
+    def test_stalled_task_is_detected_and_named(self):
+        repo = self.make_stalled_repo()
+        code, out, err = self.reconcile(repo)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(len(payload["stalled"]), 1)
+        item = payload["stalled"][0]
+        self.assertEqual(item["task_id"], SAMPLE_TASK_ID)
+        self.assertEqual(item["ledger_status"], "claimed")
+        self.assertEqual(item["last_activity"], self.OLD_STAMP)
+        self.assertGreater(item["idle_seconds"], 60)
+        self.assertIn("docs/alpha.md", item["write_set"])
+        self.assertTrue(item["evidence"].startswith("stalled:"))
+
+    def test_listing_mode_writes_nothing(self):
+        repo = self.make_stalled_repo()
+        before = self.plan_text(repo, SAMPLE_PLAN_REL)
+        code, out, err = self.reconcile(repo)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["reclaimed"], [])
+        self.assertEqual(self.plan_text(repo, SAMPLE_PLAN_REL), before)
+        self.assertEqual(self.task_state(repo), "Doing")
+
+    def test_fresh_claim_is_not_reported_as_stalled(self):
+        repo = self.make_sample_repo()
+        with green_machine_leg():
+            code, _out, err = self.advance(repo, SAMPLE_TASK_ID, to="Doing")
+            self.assertEqual(code, 0, err)
+        code, out, err = self.reconcile(repo, timeout=3600)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["stalled"], [])
+
+    def test_verify_payload_keys_are_unchanged_and_carry_the_stall_warning(self):
+        repo = self.make_stalled_repo()
+        code, out, err = self.verify(repo, json=True)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(
+            set(payload),
+            {
+                "plan",
+                "baseline",
+                "changed",
+                "allowed_write_sets",
+                "out_of_bounds",
+                "ok",
+                "warnings",
+            },
+        )
+        self.assertTrue(any(SAMPLE_TASK_ID in item for item in payload["warnings"]))
+
+    def test_reclaim_moves_the_task_to_blocked_and_carries_the_baseline(self):
+        repo = self.make_stalled_repo()
+        before = _ledger_rows(repo)
+        code, out, err = self.reconcile(repo, reclaim=True)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["reclaimed"], [SAMPLE_TASK_ID])
+        self.assertEqual(self.task_state(repo), "Blocked")
+        rows = _ledger_rows(repo)
+        self.assertEqual(len(rows), len(before) + 1)
+        last = rows[-1]
+        self.assertIn("stalled:", last["error"])
+        self.assertEqual(last["status"], "failed")
+        self.assertEqual(last["baseline_paths"], before[-1]["baseline_paths"])
+        self.assertEqual(last["baseline_files"], before[-1]["baseline_files"])
+
+    def test_reclaim_does_not_swallow_an_out_of_bounds_dirty_file(self):
+        """判别点(决策 D5):回收若重采当前脏文件集,回收期间新增的越界改动会被
+        悄悄豁免进基线 ⇒ 越界腿对它永久失明。沿用原基线 ⇒ 越界判定不变。"""
+        repo = self.make_stalled_repo()
+        with mock.patch.object(
+            commands,
+            "_task_dirty_files_with_warnings",
+            return_value=(("scripts/lib/rogue.py",), ()),
+        ):
+            code, _out, err = self.reconcile(repo, reclaim=True)
+            self.assertEqual(code, 0, err)
+            code, out, err = self.verify(repo, json=True)
+        self.assertNotEqual(code, 0)
+        self.assertIn("scripts/lib/rogue.py", out + err)
+
+    def test_reclaim_goes_through_task_advance(self):
+        """回收必须走 `task advance` 同一条写路径(状态格唯一写者不变)。"""
+        repo = self.make_stalled_repo()
+        seen: list[tuple] = []
+        real = commands.cmd_task_advance
+
+        def spy(root, args, **kwargs):
+            seen.append(
+                (args.task_id, args.to, args.evidence, kwargs.get("baseline_source"))
+            )
+            return real(root, args, **kwargs)
+
+        with mock.patch.object(commands, "cmd_task_advance", side_effect=spy):
+            code, _out, err = self.reconcile(repo, reclaim=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(seen), 1)
+        task_id, target, evidence, source = seen[0]
+        self.assertEqual(task_id, SAMPLE_TASK_ID)
+        self.assertEqual(target, "Blocked")
+        self.assertTrue(evidence.startswith("stalled:"))
+        self.assertIsNotNone(source)
+
+    def test_invalid_timeout_is_a_usage_error(self):
+        repo = self.make_sample_repo()
+        code, _out, err = self.reconcile(repo, timeout=-5)
+        self.assertEqual(code, commands.EXIT_USAGE)
+        self.assertIn("非法停滞阈值", err)
+        with mock.patch.dict(os.environ, {commands.TASK_STALL_TIMEOUT_ENV: "abc"}):
+            code, _out, err = self.reconcile(repo, timeout=None)
+        self.assertEqual(code, commands.EXIT_USAGE)
+        self.assertIn("非法停滞阈值", err)
 
 
 if __name__ == "__main__":  # pragma: no cover - 手工跑

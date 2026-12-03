@@ -839,6 +839,50 @@ def _trio_siblings(artifacts: list[Artifact], target: Artifact) -> list[Artifact
     return sorted(siblings, key=lambda art: (order[art.layer], art.rel))
 
 
+# --------------------------------------------------------------- 写入安全(S1 / S4)
+#
+# 「半写」防护的加强(Round 15):
+# - 校验期间目标文件可能被别处改动,校验用的判据也可能被换掉
+#   ⇒ 写盘前**重读并比对**决策输入,漂移就拒绝写入(退出码 1,零写入);
+# - 写盘本身走「同目录临时文件 + os.replace」原子替换,不留半截文件。
+# 比对以**内容摘要**为准(不是 mtime):`git checkout` 之类只动时间戳不动内容的
+# 情形不应被误判成漂移。
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """原子写:同目录临时文件 → fsync → `os.replace`(同卷 ⇒ 原子替换)。
+
+    失败时清掉临时文件,目标文件保持原样(不留半截文件)。
+    """
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        with tmp.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _snapshot_inputs(items: list[tuple[str, Path]]) -> dict[str, tuple[Path, str | None]]:
+    """决策输入快照:标签 → (路径, 内容 sha256)。"""
+    return {label: (path, _task_file_digest(path)) for label, path in items}
+
+
+def _snapshot_drift(snapshot: dict[str, tuple[Path, str | None]]) -> list[str]:
+    """返回与快照内容不一致的决策输入标签(被改 / 被删 / 新建)。"""
+    drifted: list[str] = []
+    for label, (path, digest) in snapshot.items():
+        if _task_file_digest(path) != digest:
+            drifted.append(label)
+    return drifted
+
+
 def cmd_advance(root: Path, args) -> int:
     target_state = args.to
     if target_state not in ("Ready", "Implemented", "Deprecated"):
@@ -850,6 +894,15 @@ def cmd_advance(root: Path, args) -> int:
     except CriteriaError as exc:
         print(f"✗ {exc}", file=sys.stderr)
         return EXIT_USAGE
+
+    # S4:决策输入快照 —— 目标制品 + 判据集(上游与兄弟制品在解析后补进来)。
+    # 写盘前重比对:漂移 ⇒ 拒绝写入(退出码 1,零写入)。
+    snapshot = _snapshot_inputs(
+        [
+            (f"目标制品 {artifact.rel}", artifact.entry),
+            ("判据集 schema/criteria.json", criteria_path(root)),
+        ]
+    )
 
     document = _artifact_document(root, artifact)
     try:
@@ -973,6 +1026,15 @@ def cmd_advance(root: Path, args) -> int:
                     f"上游未 Ready:{item.artifact.rel} 状态={state or '未声明'}"
                 )
 
+    # 上游制品进快照:它们的层状态是本次推进的前置判断依据。
+    for item in upstreams:
+        if item.artifact is None:
+            continue
+        snapshot[f"上游制品 {item.artifact.rel}"] = (
+            item.artifact.entry,
+            _task_file_digest(item.artifact.entry),
+        )
+
     # §5.2 规则 5(WORKFLOW.md §5「三件套一致性规则」):
     # PRD / Tech Design / Plan 必须**同时**进入 Implemented —— 不允许单层先 Implemented。
     # 只对**已存在**的兄弟生效:缺失的层不是阻塞项(仓库可能只有 PRD 一层)。
@@ -990,6 +1052,13 @@ def cmd_advance(root: Path, args) -> int:
                     f"三件套未同时就绪:兄弟制品 {sibling.rel} 状态={sibling_state or '未声明'}"
                     f"(PRD / Tech Design / Plan 必须同时进入 Implemented)"
                 )
+
+    # 兄弟制品也进快照:三件套同时推进时它们同样会被写。
+    for sibling in trio_siblings:
+        snapshot[f"兄弟制品 {sibling.rel}"] = (
+            sibling.entry,
+            _task_file_digest(sibling.entry),
+        )
 
     # §5.2 规则 4(F9):授权来源只剩两种 —— `criteria:`(判据全绿)与 `external:`(外部事实)。
     basis_items: list[str] = []
@@ -1062,12 +1131,21 @@ def cmd_advance(root: Path, args) -> int:
                 print(f"  {line}")
         return EXIT_OK
 
+    # S4:写盘前重比对决策输入 —— 漂移 ⇒ 拒绝写入(退出码 1,零写入)。
+    drifted = _snapshot_drift(snapshot)
+    if drifted:
+        print("✗ 决策输入在校验后发生变化,拒绝写入(快照漂移):", file=sys.stderr)
+        for label in drifted:
+            print(f"    - {label}", file=sys.stderr)
+        print("  (目标文件未做任何修改)", file=sys.stderr)
+        return EXIT_FAIL
+
     # F9 留痕:状态块 + 复审块 + git 历史 —— 不再写 `control/evidence/**`。
     # 半写防护:目标文件写失败 ⇒ 报出已写入的清单,请人工核对(不再有证据链兜底)。
     written: list[Artifact] = []
     for art, new_text, _basis, _note in writes:
         try:
-            art.entry.write_text(new_text, encoding="utf-8", newline="\n")
+            _atomic_write_bytes(art.entry, new_text.encode("utf-8"))
         except OSError as exc:
             print(f"✗ 目标文件写入失败: {exc}", file=sys.stderr)
             if written:
@@ -2449,13 +2527,147 @@ def _task_append_attempt(
     try:
         ledger_mod.append_attempt(root, entry)
     except ledger_mod.LedgerError as exc:
-        print(f"✗ attempt 账本写入失败(状态格已写): {exc}", file=sys.stderr)
+        print(f"✗ attempt 账本写入失败(状态格未写): {exc}", file=sys.stderr)
         return EXIT_FAIL
     return EXIT_OK
 
 
-def cmd_task_advance(root: Path, args) -> int:
+# ------------------------------------------------------------ 停滞检测(S2)
+#
+# `Doing` 没有心跳字段(账本行只记 `started_at` / `ended_at`),所以停滞判定
+# 只能以**账本最新一行的最后活动时间**为时钟:取 `ended_at`(非空时)否则
+# `started_at`。决策 D2:不新增 `last_seen_at` —— 没有心跳机制时它恒等于
+# 写入时刻,是冗余键,还会让旧账本行缺字段。
+#
+# 只看**在飞**的行(`claimed` / `running`):终态行对应的状态格早已离开 `Doing`,
+# 不算停滞。
+
+TASK_STALL_TIMEOUT_DEFAULT = 86400
+TASK_STALL_TIMEOUT_ENV = "SSD_TASK_STALL_TIMEOUT_SECONDS"
+TASK_STALL_INFLIGHT_STATUSES = ("claimed", "running")
+
+
+def _task_stall_timeout(args) -> int:
+    """停滞阈值(秒):`--timeout` > 环境变量 > 缺省 86400。非法值 ⇒ UsageError(退 2)。
+
+    `--timeout` 只接受整数或整数字符串;调用方传入其它类型(例如测试用的
+    Mock 命名空间)时视为「未提供」⇒ 回落环境变量 / 缺省值,不误报用法错误。
+    """
+    raw = getattr(args, "timeout", None)
+    if raw is None or not isinstance(raw, (int, str)):
+        raw = os.environ.get(TASK_STALL_TIMEOUT_ENV, "")
+    text = str(raw).strip()
+    if not text:
+        return TASK_STALL_TIMEOUT_DEFAULT
+    try:
+        value = int(text)
+    except ValueError as exc:
+        raise UsageError(f"非法停滞阈值 {text!r};应为非负整数秒") from exc
+    if value < 0:
+        raise UsageError(f"非法停滞阈值 {text!r};应为非负整数秒")
+    return value
+
+
+def _task_parse_stamp(stamp: str) -> datetime | None:
+    """ISO-8601 时间戳 → datetime;不可解析 ⇒ None。"""
+    text = str(stamp or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _task_latest_attempts(root: Path) -> dict:
+    """每个任务的**最新**一行 attempt(账本按写入顺序追加 ⇒ 末行最新)。"""
+    latest: dict[str, object] = {}
+    for row in _task_attempts(root):
+        latest[row.task_id] = row
+    return latest
+
+
+def _task_stalled(root: Path, records, *, timeout_seconds: int, now=None) -> list[dict]:
+    """检出停在 `Doing` 且账本最新一行已静默超过阈值的任务。
+
+    每项字段:task_id / attempt / last_activity / idle_seconds / ledger_status /
+    write_set / evidence(= `stalled:<最后活动时间>`)。
+    """
+    moment = now or datetime.now().astimezone()
+    latest = _task_latest_attempts(root)
+    stalled: list[dict] = []
+    for record in records:
+        if str(getattr(record, "state", "")).strip() != "Doing":
+            continue
+        row = latest.get(record.task_id)
+        if row is None:
+            continue
+        if str(getattr(row, "status", "")) not in TASK_STALL_INFLIGHT_STATUSES:
+            continue
+        stamp = str(getattr(row, "ended_at", "") or "").strip() or str(
+            getattr(row, "started_at", "") or ""
+        ).strip()
+        parsed = _task_parse_stamp(stamp)
+        if parsed is None:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.astimezone()
+        idle = int((moment - parsed).total_seconds())
+        if idle <= timeout_seconds:
+            continue
+        stalled.append(
+            {
+                "task_id": record.task_id,
+                "attempt": getattr(row, "attempt", None),
+                "last_activity": stamp,
+                "idle_seconds": idle,
+                "ledger_status": getattr(row, "status", ""),
+                "write_set": list(_task_write_set(record)),
+                "evidence": f"stalled:{stamp}",
+            }
+        )
+    return stalled
+
+
+class _TaskAdvanceArgs:
+    """`cmd_task_reconcile` 复用 `cmd_task_advance` 时的参数载体(只带 advance 用到的键)。"""
+
+    def __init__(
+        self,
+        *,
+        plan,
+        task_id: str,
+        to: str,
+        actor: str,
+        evidence: str,
+        session=None,
+    ) -> None:
+        self.plan = plan
+        self.task_id = task_id
+        self.to = to
+        self.actor = actor
+        self.evidence = evidence
+        self.attempt = None
+        self.session = session
+        self.dry_run = False
+
+
+def cmd_task_advance(
+    root: Path, args, *, baseline_source=None, quiet: bool = False
+) -> int:
     plan = _task_plan_file(root, getattr(args, "plan", None))
+    # S1/S4:写盘前重读比对 —— 目标文件(Plan)与决策输入(判据集)的内容快照。
+    # 快照在**读取目标文件之前**取 ⇒ 读取期间被改 ⇒ 写盘前必被检出。
+    plan_digest = _task_file_digest(plan)
+    snapshot = _snapshot_inputs(
+        [
+            ("判据集 schema/criteria.json", criteria_path(root)),
+            (
+                "per-Change 判据集 schema/change-criteria.json",
+                change_criteria_mod.change_criteria_path(root),
+            ),
+        ]
+    )
     text, rel = _task_read_plan(root, plan)
     records = _task_records(text, rel)
     record = _task_find(records, getattr(args, "task_id", ""))
@@ -2502,22 +2714,38 @@ def cmd_task_advance(root: Path, args) -> int:
     if getattr(args, "dry_run", False):
         print(f"[dry-run] {record.task_id}: {record.state} → {target}(未写任何文件)")
         return EXIT_OK
-    dirty = _task_dirty_files(root)
-    plan_abs = _task_abs(plan)
-    # Plan 制品本身由本命令写状态格 ⇒ 它必须在基线里,但**不记指纹**
-    # (记了会被自己的状态格写入判成「claim 之后的改动」)。
-    baseline_paths = tuple(sorted(set(dirty) | {plan_abs}))
-    baseline_digests = {
-        path: _task_file_digest(Path(path)) for path in baseline_paths if path != plan_abs
-    }
-    legacy_files = tuple(
-        sorted({_task_relative_to_root(root, path) for path in baseline_paths} | {rel})
-    )
-    try:
-        plan.write_bytes(new_text.encode("utf-8"))
-    except OSError as exc:
-        print(f"✗ 写 Plan 制品失败: {exc}", file=sys.stderr)
-        return EXIT_USAGE
+    # S4:写盘前重比对决策输入 —— 漂移 ⇒ 拒绝写入(退出码 1,零写入:账本与状态格都不写)。
+    drifted = _snapshot_drift(snapshot)
+    if _task_file_digest(plan) != plan_digest:
+        drifted.insert(0, f"Plan 制品 {rel}")
+    if drifted:
+        print("✗ 决策输入在校验后发生变化,拒绝写入(快照漂移):", file=sys.stderr)
+        for label in drifted:
+            print(f"    - {label}", file=sys.stderr)
+        print("    (状态格未写,账本未写)", file=sys.stderr)
+        return EXIT_FAIL
+    if baseline_source is not None:
+        # 回收(stalled)沿用原 attempt 的基线(决策 D5):不重新采集当前脏文件集
+        # —— 重新采集会把「回收期间新增的越界改动」悄悄豁免进基线。
+        baseline_paths = tuple(baseline_source.baseline_paths or ())
+        baseline_digests = dict(baseline_source.baseline_digests or {})
+        legacy_files = tuple(baseline_source.baseline_files or ())
+    else:
+        dirty = _task_dirty_files(root)
+        plan_abs = _task_abs(plan)
+        # Plan 制品本身由本命令写状态格 ⇒ 它必须在基线里,但**不记指纹**
+        # (记了会被自己的状态格写入判成「claim 之后的改动」)。
+        baseline_paths = tuple(sorted(set(dirty) | {plan_abs}))
+        baseline_digests = {
+            path: _task_file_digest(Path(path)) for path in baseline_paths if path != plan_abs
+        }
+        legacy_files = tuple(
+            sorted({_task_relative_to_root(root, path) for path in baseline_paths} | {rel})
+        )
+    # S1:写序 = **先写 attempt 账本、后写状态格**。
+    # 账本是 append-only 的事实流(缺行不可补写),状态格是投影(可重跑续上);
+    # 反过来写会在「状态格已写、账本缺行」时永久卡死(`Done` 是终态,不可再迁移,
+    # 只能手改 Plan 才解得开 —— 那是绕过唯一写者的违规路径)。
     status = _task_append_attempt(
         root,
         record,
@@ -2529,8 +2757,21 @@ def cmd_task_advance(root: Path, args) -> int:
         actor=actor,
         session=getattr(args, "session", None),
     )
-    print(f"✓ {record.task_id}: {record.state} → {target}({rel})")
-    return status
+    if status != EXIT_OK:
+        # 账本写失败 ⇒ 状态格**不写**(半写防护):账本缺行不可补,状态格缺格可续。
+        return status
+    try:
+        _atomic_write_bytes(plan, new_text.encode("utf-8"))
+    except OSError as exc:
+        print(f"✗ 写 Plan 制品失败: {exc}", file=sys.stderr)
+        print(
+            "    (attempt 已入账本,状态格未写 ⇒ 重跑同一条 `task advance` 续上)",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
+    if not quiet:
+        print(f"✓ {record.task_id}: {record.state} → {target}({rel})")
+    return EXIT_OK
 
 
 def cmd_task_verify(root: Path, args) -> int:
@@ -2562,6 +2803,19 @@ def cmd_task_verify(root: Path, args) -> int:
     # `allowed_write_sets` 与 payload 的 `baseline` 列表差一项(目录条目被丢),
     # 判据侧「允许集 == 已派写集(归一形态)∪ 基线脏文件集」这条等式恒差 1。
     allowed_forms.update(_task_display_path(root, path) for path in baseline_prefixes)
+    # S2:停滞告警进**机器可读通道** —— 停在 `Doing` 且账本静默超阈值的任务
+    # 在 `warnings` 里逐项指名(载荷键集合不变;冻结的 scan 载荷不动)。
+    stall_entries = _task_stalled(root, records, timeout_seconds=_task_stall_timeout(args))
+    stall_warnings = [
+        (
+            f"任务停滞:{item['task_id']} 停在 Doing 已 {item['idle_seconds']} 秒"
+            f"(最后活动 {item['last_activity']},账本 attempt {item['attempt']},"
+            f"账本 status {item['ledger_status']});用 `task reconcile` 回收"
+        )
+        for item in stall_entries
+    ]
+    for message in stall_warnings:
+        _task_warn(f"停滞告警: {message}")
     payload = {
         "plan": rel,
         "baseline": [
@@ -2574,8 +2828,9 @@ def cmd_task_verify(root: Path, args) -> int:
         "ok": not out_of_bounds,
         # 告警进**机器可读通道**:① 采集告警(登记仓不可用 / 不是 git 仓 / 采集失败)
         # —— 否则该仓被静默当空集,越界腿对它永久漏检(R10-E7);
-        # ② 基线语义改判(R13-D1:旧目录条目指向独立仓的仓根 ⇒ 不再按子树豁免)。
-        "warnings": [*collect_warnings, *baseline_warnings],
+        # ② 基线语义改判(R13-D1:旧目录条目指向独立仓的仓根 ⇒ 不再按子树豁免);
+        # ③ 停滞告警(S2:停在 Doing 且账本静默超阈值 ⇒ `task reconcile` 可回收)。
+        "warnings": [*collect_warnings, *baseline_warnings, *stall_warnings],
     }
     if getattr(args, "json", False):
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
@@ -2591,3 +2846,75 @@ def cmd_task_verify(root: Path, args) -> int:
             print(f"    - {path}", file=sys.stderr)
         return EXIT_FAIL
     return EXIT_OK
+
+
+def cmd_task_reconcile(root: Path, args) -> int:
+    """停滞回收(契约 §6.8 的回收面):列出停在 `Doing` 且账本静默超阈值的任务。
+
+    默认**只列**(零写入)。`--reclaim` 才把停滞任务推进到 `Blocked`,且必须走
+    `task advance` 同一条写路径(状态格唯一写者不变);回收行的基线沿用原
+    attempt 的基线(决策 D5)—— 不重新采集当前脏文件集,否则回收期间新增的
+    越界改动会被悄悄豁免进基线。
+
+    退出码:列模式 0(查询成功);`--reclaim` 里任一任务回收失败 ⇒ 1。
+    """
+    plan = _task_plan_file(root, getattr(args, "plan", None))
+    text, rel = _task_read_plan(root, plan)
+    records = _task_records(text, rel)
+    timeout = _task_stall_timeout(args)
+    stalled = _task_stalled(root, records, timeout_seconds=timeout)
+    reclaimed: list[str] = []
+    failures: list[str] = []
+    dry_run = bool(getattr(args, "dry_run", False))
+    if getattr(args, "reclaim", False) and not dry_run:
+        latest = _task_latest_attempts(root)
+        for item in stalled:
+            advance_args = _TaskAdvanceArgs(
+                plan=getattr(args, "plan", None),
+                task_id=item["task_id"],
+                to="Blocked",
+                actor=str(getattr(args, "actor", "") or "agent:ssdctl"),
+                evidence=item["evidence"],
+                session=getattr(args, "session", None),
+            )
+            code = cmd_task_advance(
+                root,
+                advance_args,
+                baseline_source=latest.get(item["task_id"]),
+                quiet=True,
+            )
+            if code == EXIT_OK:
+                reclaimed.append(item["task_id"])
+            else:
+                failures.append(
+                    f"{item['task_id']}: 回收到 Blocked 失败(退出码 {code});"
+                    f"状态格未写,任务仍停在 Doing"
+                )
+    payload = {
+        "plan": rel,
+        "timeout_seconds": timeout,
+        "stalled": stalled,
+        "reclaimed": reclaimed,
+        "failures": failures,
+        "ok": not failures,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        print(f"Plan: {rel}")
+        print(f"停滞阈值: {timeout} 秒")
+        print(f"停滞任务: {len(stalled)}")
+        for item in stalled:
+            write_set = ", ".join(item["write_set"]) or "空"
+            print(
+                f"  - {item['task_id']}(attempt {item['attempt']},"
+                f"最后活动 {item['last_activity']},滞留 {item['idle_seconds']} 秒,"
+                f"账本 status {item['ledger_status']},写集 {write_set})"
+            )
+        for task_id in reclaimed:
+            print(f"✓ 已回收 {task_id} → Blocked")
+        if dry_run and getattr(args, "reclaim", False):
+            print("[dry-run] 未写任何文件")
+    for message in failures:
+        print(f"✗ {message}", file=sys.stderr)
+    return EXIT_FAIL if failures else EXIT_OK

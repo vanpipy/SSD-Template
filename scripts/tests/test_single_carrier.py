@@ -16,10 +16,14 @@ R-2/R-3(人工接入的签名回路:署名保留、`--actor` 拒绝、决定通�
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from _support import (
     REPO_ROOT,
@@ -30,6 +34,8 @@ from _support import (
     run_cli,
     sha256_of,
 )
+
+from lib import commands
 
 DATE = "2026-11-22"
 TOPIC = "demo-feature"
@@ -291,6 +297,69 @@ class SingleCarrierTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(control_files(repo), [], "scan 不得写控制平面")
         self.assertFalse((repo / "control" / "state.json").exists())
+
+
+    # ------------------------------------------- S1 / S4:层推进的写盘安全
+
+    def _advance_in_process(self, repo, **kwargs):
+        """在进程内跑 `cmd_advance`(便于对判据求值打桩做漂移注入)。"""
+        args = SimpleNamespace(
+            artifact=PRD_REL,
+            to="Ready",
+            actor="agent:ssdctl",
+            external=None,
+            dry_run=False,
+        )
+        for key, value in kwargs.items():
+            setattr(args, key, value)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = commands.cmd_advance(repo, args)
+        return code, out.getvalue() + err.getvalue()
+
+    def test_advance_refuses_to_write_when_the_decision_input_drifts(self) -> None:
+        """S4:校验期间决策输入被改 ⇒ 拒绝写入(退出码 1、零写入、指名漂移了哪个输入)。
+
+        判别点:旧模型下 `advance` 拿到什么就写什么,判据集在校验后被换掉
+        也会照写;新模型必须先比对快照 ⇒ 漂移 ⇒ 拒绝。
+        """
+        repo = make_repo(self.base, {PRD_REL: read_fixture("good-prd-human-review.md")})
+        target = repo / PRD_REL
+        criteria_file = commands.criteria_path(repo)
+        before = sha256_of(target)
+        original = criteria_file.read_text(encoding="utf-8")
+        real = commands.evaluate_layer
+
+        def drift(*args, **kwargs):
+            criteria_file.write_text(original + "\n", encoding="utf-8")
+            return real(*args, **kwargs)
+
+        with mock.patch.object(commands, "evaluate_layer", side_effect=drift):
+            code, text = self._advance_in_process(repo)
+
+        self.assertEqual(code, 1, text)
+        self.assertIn("快照漂移", text)
+        self.assertIn("判据集 schema/criteria.json", text)
+        self.assertEqual(sha256_of(target), before, "拒绝写入时目标文件必须零改动")
+
+    def test_advance_write_failure_leaves_the_artifact_untouched(self) -> None:
+        """S1:写盘失败 ⇒ 目标文件零改动、报出失败、不留临时文件。
+
+        判别点:旧模型下 `write_text` 失败会留下半截文件;新模型走
+        「同目录临时文件 + `os.replace`」⇒ 失败时目标文件原样不动。
+        """
+        repo = make_repo(self.base, {PRD_REL: read_fixture("good-prd-human-review.md")})
+        target = repo / PRD_REL
+        before = sha256_of(target)
+
+        with mock.patch.object(commands.os, "replace", side_effect=OSError("disk full")):
+            code, text = self._advance_in_process(repo)
+
+        self.assertNotEqual(code, 0, text)
+        self.assertIn("目标文件写入失败", text)
+        self.assertEqual(sha256_of(target), before, "写盘失败时目标文件必须零改动")
+        leftovers = sorted(p.name for p in target.parent.iterdir() if p.name.startswith("."))
+        self.assertEqual(leftovers, [], "写盘失败不得留下临时文件")
 
 
 if __name__ == "__main__":

@@ -206,7 +206,8 @@ bash scripts/ssdctl.sh task scan [--plan <path>] [--json]
 bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
 bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
 bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
-bash scripts/ssdctl.sh task verify --plan <path> [--json]
+bash scripts/ssdctl.sh task verify --plan <path> [--timeout <秒>] [--json]
+bash scripts/ssdctl.sh task reconcile [--plan <path>] [--timeout <秒>] [--reclaim] [--actor agent:<id>|human:<name>] [--dry-run] [--json]
 ```
 
 ## 4. 退出码约定
@@ -249,7 +250,7 @@ bash scripts/ssdctl.sh task verify --plan <path> [--json]
 
 | 债 | 事实 | 本轮处理 |
 |----|------|---------|
-| `scripts/lib/commands.py` 单文件承担全部子命令 | 1805 行;`GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则与 12 个子命令实现(6 个既有 + 6 个 `task` 任务派发)都在一个文件 | **不拆** —— 超出「整理」范围;拆分前需要先给子命令定契约测试 |
+| `scripts/lib/commands.py` 单文件承担全部子命令 | 2916 行;`GATE_SCRIPTS` / `SOFT_FAIL_CODES` / `TRIO_LAYERS` / 状态正则与 13 个子命令实现(6 个既有 + 7 个 `task` 任务派发)都在一个文件 | **不拆** —— 超出「整理」范围;拆分前需要先给子命令定契约测试 |
 | `scripts/lib/criteria.py` 与 `schema/criteria.json` | 前者是**判据引擎**(983 行,实现 12 种 kind),后者是**判据数据** —— 是「引擎 + 数据」关系,**不是重复**,不合并 | 不动 |
 | `scripts/deep-scan.py` 只服务可选层 `deep/` | `deep/` 默认关闭,模板自身零实例,故该脚本平时不跑 | 保留;启用 `deep/` 的项目再启用它 |
 | 机器绑定路径 4 处 | 原先 `scripts/acceptance/a17-e2e.sh`(解释器)、`scripts/acceptance/clone-verify.sh`(克隆源与目标目录)、`scripts/acceptance/recheck.sh`(仓根)、`scripts/acceptance/run-all-gates.sh`(解释器候选)各写死本机路径 | **已清零**:仓根由脚本自身位置推导,runner 由环境变量或同级目录推导,解释器统一走 `bash scripts/ssdctl.sh --python` |
@@ -318,3 +319,13 @@ bash scripts/ssdctl.sh task verify --plan <path> [--json]
 - **退出码口径**:0 = 通过 / 1 = 存在违规 / 2 = 用法或环境错误(判据集缺失即退 2,**不静默放行**)。
 - **独立门禁**:不 import `scripts/lib/` 下的任何库(与 §2.2 的「独立门禁不反向依赖库」规则一致);`--stage` 收到即退 2(与阶段无关)。
 - **单测**:`scripts/tests/test_check_checklists.py` 用**自造夹具**(从判据集生成清单)证明判据有区分力 —— 判据项 id 越层、「要求」列与 title 不逐字相等、判定方手改、GATE-* 形态、清单缺失 = 违规、判据集缺失 = 退 2,都能让门禁转红并指名。
+
+### 8.6 本轮(Round 15 · 写入安全 / 停滞检测 / 决策快照)
+
+- **工具数不变(仍是 28)**:本轮**没有新增工具文件** —— 改动全部落在既有 `scripts/lib/commands.py` / `scripts/ssdctl.py` / `scripts/ssdctl.sh` 与既有测试文件里;`task` 子命令 **6 → 7 个**(新增 `reconcile`)。命令清单的**唯一真源仍是 `AGENTS.md` §3.6**,本文件只留速查(§3 第 12 条)。
+- **写盘原子化**:任务状态格与层制品状态块一律走**同目录临时文件 + `os.replace`**(原语 = `scripts/lib/commands.py` 的 `_atomic_write_bytes`);失败时清掉临时文件、目标文件保持原样 —— **不留半截文件**。
+- **写前重读比对(决策快照)**:写盘前把**决策输入**(层侧 = 目标制品 + 上游制品 + 兄弟制品 + 层判据集;任务侧 = Plan 制品 + 层判据集 + per-Change 判据集)的**内容摘要**与校验时取的快照逐字比对,**漂移 ⇒ 拒绝写入**(退出码 1、零写入、逐条指名漂移了哪个输入)。比对以**内容摘要**为准(不是 mtime):`git checkout` 之类只动时间戳不动内容,不应被误判成漂移。
+- **任务侧写序 = attempt 账本先写、状态格后写**:账本是 append-only 的事实流(缺行不可补写),状态格是可重算的投影(可重跑续上)。**已知取舍**:状态格写失败时该 attempt 的基线已入账本 ⇒ 该 attempt 可能提前豁免本应被越界腿点名的文件;缓解 = 退出码 1 + 消息指名「attempt 已入账本,状态格未写 ⇒ 重跑同一条 `task advance` 续上」。
+- **停滞检测**:`task verify --json` 的 `warnings` 通道新增一类告警 —— 停在 `Doing` 且 attempt 账本静默超过阈值(缺省 **24 小时**;`--timeout` 或环境变量 `SSD_TASK_STALL_TIMEOUT_SECONDS` 覆盖)的任务逐项指名;**载荷键集合不变**(`plan` / `baseline` / `changed` / `allowed_write_sets` / `out_of_bounds` / `ok` / `warnings`)。
+- **`task reconcile`**:默认**只列、零写入**;`--reclaim` 才把停滞任务回收到 `Blocked`(证据 `stalled:<最后活动时间>`),且**走 `task advance` 同一条写路径**(状态格唯一写者不变)。回收行**沿用原 attempt 的基线**(不重采当前脏文件集)—— 否则基线并集语义会让越界腿对停滞任务永久失明。**回收必须由人显式触发**,仓内不做常驻监控。
+- **`task` 系列仍不进 `GATE_SCRIPTS`**:理由同 §8.4(它是 Change 级调度命令,不是制品格式门禁)。
