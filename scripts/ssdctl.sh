@@ -37,7 +37,7 @@
 #   bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
 #   bash scripts/ssdctl.sh task verify --plan <path> [--timeout <秒>] [--json]
 #   bash scripts/ssdctl.sh task reconcile [--plan <path>] [--timeout <秒>] [--reclaim] [--actor agent:<id>|human:<name>] [--dry-run] [--json]
-#   bash scripts/ssdctl.sh --python      只打印解析到的解释器路径(不跑 ssdctl.py)
+#   bash scripts/ssdctl.sh --python      只打印当前 shell 可用的解释器绝对路径(不跑 ssdctl.py)
 
 set -uo pipefail
 export LC_ALL="${LC_ALL:-C.UTF-8}"
@@ -100,10 +100,20 @@ if [ ${#PY_CMD[@]} -eq 0 ]; then
   exit 2
 fi
 
-# `--python` 只打印解析出来的解释器路径(不跑 ssdctl.py)——
+# `--python` 只打印当前 shell 可用的解释器绝对路径(不跑 ssdctl.py)——
 # 让 CI 与本地文档用**同一条**解释器解析规则跑判据引擎的单元测试。
 if [ "${1:-}" = "--python" ]; then
   py="${PY_CMD[0]}"
+  # `py -3` 是启动器而非解释器；其它候选也可能只是在 PATH 上的短名。
+  # 从解释器自身取 sys.executable，保证输出的是可执行绝对路径，而不是把
+  # 启动器参数（如 -3）丢掉后打印一个无法复用的名字。
+  if resolved=$("${PY_CMD[@]}" -c 'import sys; print(sys.executable)' 2>/dev/null); then
+    resolved=$(printf '%s' "$resolved" | tr -d '\r')
+    case "$resolved" in
+      ""|*$'\n'*) ;;
+      *) py="$resolved" ;;
+    esac
+  fi
   # Git Bash 里 $HOME 是 POSIX 形式(形如 /c/<用户目录>);转成 Windows 原生形式
   # (盘符 + 路径),这样同一行命令在 bash 与 PowerShell 里都能用(POSIX 上保持原样)。
   case "$(uname -s 2>/dev/null)" in

@@ -10,8 +10,8 @@
 * **A2 子命令漂移** —— `AGENTS.md` §3.6 用法行里的顶层子命令 ↔ `scripts/ssdctl.py`
   的 `sub.add_parser("…")` 字面量集合;`AGENTS.md` §3.6 的 `task` 子命令族 ↔
   `scripts/ssdctl.py` 的**字典驱动**声明(`task_parsers = {…}`)里的名字集合;两侧**双向相等**。
-* **A3 第二份清单** —— `WORKFLOW.md` §11.7 必须有指向 `AGENTS.md` §3.6 的指针,段内
-  **不出现**子命令枚举(清单只写一份,`WORKFLOW.md` §13.6);§11.7 与 §13.6 都不得抄
+* **A3 第二份清单** —— `WORKFLOW.md` §6.4 必须有指向 `AGENTS.md` §3.6 的指针,段内
+  **不出现**子命令枚举(清单只写一份,`WORKFLOW.md` §7.2);§6.4 与 §7.2 都不得抄
   `task` 族清单。
 * **A4 契约 ↔ 实现** —— 契约 `.swarm/requirements/round5-task-dispatch-system.md`
   **在 `.swarm/` 不入库**:文件存在时校验 D19 / §6.13 的 P9+P10 / §6.10 变量白名单;
@@ -485,9 +485,9 @@ class DriftGateTest(unittest.TestCase):
         )
 
     # ---- A3 ------------------------------------------------------------
-    def test_a3_workflow_117_points_at_agents_36(self) -> None:
-        """§11.7 必须有指向 `AGENTS.md` §3.6 的指针(两处指针都落到清单唯一落点)。"""
-        body = _section(_read(WORKFLOW_PATH), "11.7")
+    def test_a3_workflow_64_points_at_agents_36(self) -> None:
+        """§6.4 必须有指向 `AGENTS.md` §3.6 的指针(两处指针都落到清单唯一落点)。"""
+        body = _section(_read(WORKFLOW_PATH), "6.4")
         pointing = [
             line
             for line in body.split("\n")
@@ -495,33 +495,33 @@ class DriftGateTest(unittest.TestCase):
         ]
         self.assertTrue(
             pointing,
-            "WORKFLOW.md §11.7 没有指向 `AGENTS.md` §3.6 的指针",
+            "WORKFLOW.md §6.4 没有指向 `AGENTS.md` §3.6 的指针",
         )
         self.assertNotIn(
-            "§13.6",
+            "§7.2",
             body,
-            "WORKFLOW.md §11.7 仍把 task 族指向 §13.6(清单唯一落点是 `AGENTS.md` §3.6)",
+            "WORKFLOW.md §6.4 仍把 task 族指向 §7.2(清单唯一落点是 `AGENTS.md` §3.6)",
         )
 
-    def test_a3_workflow_117_has_no_command_enumeration(self) -> None:
-        """§11.7 段内不再出现顶层子命令枚举(清单只写一份)。"""
-        body = _section(_read(WORKFLOW_PATH), "11.7")
+    def test_a3_workflow_64_has_no_command_enumeration(self) -> None:
+        """§6.4 段内不再出现顶层子命令枚举(清单只写一份)。"""
+        body = _section(_read(WORKFLOW_PATH), "6.4")
         names = _cli_top_level(_read(CLI_PATH))
         hits = _command_enumerations(body, names)
         self.assertEqual(
             hits,
             [],
-            "WORKFLOW.md §11.7 抄了第二份子命令清单(第 "
+            "WORKFLOW.md §6.4 抄了第二份子命令清单(第 "
             + ", ".join(str(number) for number, _, _ in hits)
             + " 行): "
             + " | ".join(line for _, line, _ in hits),
         )
 
     def test_a3_workflow_has_no_second_task_family_list(self) -> None:
-        """§11.7 与 §13.6 都不得抄 `task` 族清单(散文单提一个族名不算)。"""
+        """§6.4 与 §7.2 都不得抄 `task` 族清单(散文单提一个族名不算)。"""
         text = _read(WORKFLOW_PATH)
         hits: list[tuple[str, int, str, list[str]]] = []
-        for number in ("11.7", "13.6"):
+        for number in ("6.4", "7.2"):
             body = _section(text, number)
             for line_number, line, found in _task_family_lists(body):
                 hits.append((number, line_number, line, found))
@@ -532,9 +532,9 @@ class DriftGateTest(unittest.TestCase):
             + " | ".join(f"§{number}:{line_number} {line}" for number, line_number, line, _ in hits),
         )
 
-    def test_a3_section_136_points_at_agents_36(self) -> None:
-        """§13.6 的指针同样落到 `AGENTS.md` §3.6(与 §11.7 一致)。"""
-        body = _section(_read(WORKFLOW_PATH), "13.6")
+    def test_a3_section_72_points_at_agents_36(self) -> None:
+        """§7.2 的指针同样落到 `AGENTS.md` §3.6(与 §6.4 一致)。"""
+        body = _section(_read(WORKFLOW_PATH), "7.2")
         pointing = [
             line
             for line in body.split("\n")
@@ -542,7 +542,7 @@ class DriftGateTest(unittest.TestCase):
         ]
         self.assertTrue(
             pointing,
-            "WORKFLOW.md §13.6 没有指向 `AGENTS.md` §3.6 的指针",
+            "WORKFLOW.md §7.2 没有指向 `AGENTS.md` §3.6 的指针",
         )
 
     # ---- A4(契约不在仓内 ⇒ skip) ---------------------------------------

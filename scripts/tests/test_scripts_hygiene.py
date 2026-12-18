@@ -316,6 +316,54 @@ class ScriptsHygiene(unittest.TestCase):
             + "\n".join(offenders),
         )
 
+    def test_python_flag_prints_absolute_executable_for_calling_shell(self):
+        """`--python` 必须交出调用它的那个 shell 能直接执行的绝对路径。"""
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash is required to exercise the ssdctl.sh wrapper")
+        result = subprocess.run(
+            [bash, "scripts/ssdctl.sh", "--python"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(
+            result.returncode,
+            0,
+            "`--python` 执行失败:\n"
+            f"stdout={result.stdout!r}\nstderr={result.stderr!r}",
+        )
+        resolved = result.stdout.strip()
+        self.assertRegex(resolved, r"^(?:/|[A-Za-z]:[\\/])", "必须输出绝对路径")
+        self.assertNotIn("\r", result.stdout, "Windows 换行不能混进解释器路径")
+        smoke_code = "import sys; raise SystemExit(0 if sys.version_info.major == 3 else 1)"
+        if resolved.startswith("/"):
+            # WSL/Git Bash 的 POSIX 路径不能直接交给 Windows 进程；回到同一个 shell 验证。
+            smoke = subprocess.run(
+                [bash, "-c", f'"{resolved}" -c "{smoke_code}"'],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        else:
+            smoke = subprocess.run(
+                [resolved, "-c", smoke_code],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        self.assertEqual(
+            smoke.returncode,
+            0,
+            f"`--python` 的输出无法直接执行: path={resolved!r}, stderr={smoke.stderr!r}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

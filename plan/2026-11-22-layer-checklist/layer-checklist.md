@@ -556,7 +556,7 @@ sequenceDiagram
 ### 流程层
 - [ ] **判据全绿** — `ssdctl criteria plan/2026-11-22-layer-checklist/layer-checklist.md` 退出码 0
 - [ ] **状态推进留痕** — 状态块 4 行与复审块 4 行由 `ssdctl advance` 代写, 并用 `ssdctl verify` 复核状态块与复审块一致
-- [ ] **提交归人** — 本 Plan 的提交由人执行 (WORKFLOW.md §13.4 R-7), agent 不做 git 写操作
+- [ ] **提交归人** — 本 Plan 的提交由人执行 (WORKFLOW.md §7.3 R-7), agent 不做 git 写操作
 
 ---
 
