@@ -141,7 +141,6 @@ RULE_MARKERS = {
     "layer-only-root-docs-warn": "层已启用但没有任何规格制品",
     "repo-empty-err": "本仓没有任何规格产物,门禁无从校验",
     "layer-root-extra-file-err": "层根目录不允许放规格文件",
-    "material-root-md-warn": "素材区根目录出现 .md",
     "prd-depth-err": "形状错误: prd/ 下只允许",
     "prd-date-dir-err": "日期目录格式错误(期望 YYYY-MM-DD): prd/",
     "prd-topic-warn": "疑似 PRD 命名不合规",
@@ -154,8 +153,6 @@ RULE_MARKERS = {
     "tc-date-dir-err": "日期目录格式错误(期望 YYYY-MM-DD): test_cases/",
     "tc-topic-err": "测试用例文件名不合法",
     "tc-suffix-strip-ok": "命名与层结构检查通过",
-    "material-depth-err": "形状错误: material/ 下只允许",
-    "material-date-dir-err": "素材批次目录格式错误(期望 YYYY-MM-DD)",
     "target-single-file-ok": "单文件模式: 只检查",
     "target-single-file-depth-err": "形状错误: prd/ 下只允许",
     "target-single-file-topic-warn": "疑似 PRD 命名不合规",
@@ -163,7 +160,6 @@ RULE_MARKERS = {
     "target-single-dir-mode": "单目录模式: 只检查",
     "target-bad-layer-dir": "无法识别的层目录",
     "target-bad-layer-file": "无法识别的层路径",
-    "material-not-counted-as-artifact": "制品 0 个",
     "hidden-md-is-scanned": "prd/2026-11-22/.hidden.md",
 }
 
@@ -182,7 +178,6 @@ RULE_MARKER_SEQUENCES = {
         "Tech Design 目录名必须为",
         "Plan 目录名必须为",
         "日期目录格式错误(期望 YYYY-MM-DD): test_cases/",
-        "素材区根目录出现 .md",
     ],
 }
 
@@ -191,7 +186,6 @@ ERROR_MARKERS = [
     "层根目录不允许放规格文件",
     "形状错误:",
     "日期目录格式错误",
-    "素材批次目录格式错误",
     "Tech Design 目录名必须为",
     "Plan 目录名必须为",
     "Plan 文件名必须等于目录 topic",

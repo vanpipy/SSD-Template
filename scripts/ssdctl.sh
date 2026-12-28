@@ -37,6 +37,8 @@
 #   bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
 #   bash scripts/ssdctl.sh task verify --plan <path> [--timeout <秒>] [--json]
 #   bash scripts/ssdctl.sh task reconcile [--plan <path>] [--timeout <秒>] [--reclaim] [--actor agent:<id>|human:<name>] [--dry-run] [--json]
+#   bash scripts/ssdctl.sh transaction scan [--json]
+#   bash scripts/ssdctl.sh transaction append <YYYY-MM-DD-name> --direction <in|out> --kind <type> [--reply-to <record-id>] [--refs <paths>] [--tasks <task-refs>] [--outcome <converted|answered|no-change|rejected|duplicate>] [--text <内容>] [--at <ISO-8601>]
 #   bash scripts/ssdctl.sh --python      只打印当前 shell 可用的解释器绝对路径(不跑 ssdctl.py)
 
 set -uo pipefail

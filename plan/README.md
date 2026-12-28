@@ -1,69 +1,41 @@
-# Plan(实施计划)
+# Plan（实施计划）
 
-> Layer 3。可执行的变更清单 + 验证用例。
+> **Layer 3**。在已选 Tech Design 下说明要改哪些文件、按什么顺序、怎样证明没偏离。
+> 本文件只是层入口；格式与字段以 [schema/plan.md](../schema/plan.md) 为准，流程、状态与任务边界以 [WORKFLOW.md](../WORKFLOW.md) 为准。
 
-## 文件夹结构
+## 目录结构
 
 ```text
 plan/
 ├── README.md
-└── {YYYY-MM-DD}-{topic}/      ← 按功能组织的子文件夹
-    └── {topic}.md             ← 内容文件,文件名 = 目录名里的 topic
+└── {YYYY-MM-DD}-{topic}/
+    └── {topic}.md
 ```
 
-**子文件夹命名**: `{YYYY-MM-DD}-{简短主题}`,日期 `^[0-9]{4}-[0-9]{2}-[0-9]{2}$` + topic `^[a-z0-9]+(-[a-z0-9]+)*$`,小写字母与数字、中划线分隔。
-**文件命名**: `{简短主题}.md`,必须与目录名中的 topic 一致。
+- 目录命名 `{YYYY-MM-DD}-{topic}`，`topic` 匹配 `^[a-z0-9]+(-[a-z0-9]+)*$`。
+- 文件名 `{topic}.md` 必须与目录名里的 `topic` 一致。
+- 层根只允许 `README.md` 与 `_index.md`；命名由 `scripts/check-naming.py` 校验。
 
-## 放什么
+## 写什么
 
-| 段 | 内容 |
-|----|------|
-| 变更索引 | 表格快速扫读(# / 文件路径 / 类型 / KD 引用 / V 引用 / 状态) |
-| 变更清单 | 每个 Change 的变更描述(新增 / 修改 / 删除)+ 策略约束 + KD 引用 + V 引用 |
-| TDD 执行流程 | mermaid 可视化 Red → Green → Refactor |
-| 跨文件引用对账 | KD / SYS / MOD / FR / V 闭环检查 |
-| 验证用例 (V-{n}) | Given / When / Then,正常路径 + 异常 + 边界 |
-| 业务约束 | 前置 / 不变量 / 后置 / 副作用 |
-| 开发约束 | 并发 / 事务 / 幂等性 / 重试 / 超时 |
-| 完成检查 | 4 段:实现层 / 验证层 / 引用层 / 流程层 |
+按 [schema/plan.md](../schema/plan.md) 的模板填写，主要段落：
 
-> ⚠️ **设计原则**:Plan 是「实施指南」,不是「替代实现」。变更描述用文字说明策略和约束,完整代码在 TDD 阶段产出。
+- **变更索引与变更清单**：每个 Change 的文件路径、类型、遵循决策 `KD-n`、验证（`V-n` / `criteria:<id>` / `script:<id>`）、同提交组与依赖；
+- **TDD 执行流程**与**跨文件引用对账**；
+- **验证用例** `V-n`、**业务约束** `B-n`、**开发约束**；
+- **完成检查**、**复审**与**变更记录**。
 
-## 多仓分仓编排
+Plan 只写变更安排、验证与完成判据，不贴完整实现代码。变更索引没有「状态」列：**任务状态不写进 Plan**。任务定义在 `task/{transaction-id}/T-{名称}.md`，状态由 `.swarm/runtime/task-events.jsonl` 事件回放派生，见 [task/README.md](../task/README.md) 与 [WORKFLOW.md](../WORKFLOW.md) §7。
 
-项目关联 ≥1 个外部代码仓时,变更清单**按仓分组**:
-
-| 项 | 约定 |
-|----|------|
-| 分组标题 | `#### {仓库标识} 变更`,标识取自 [AGENTS.md](../AGENTS.md) §1.1 |
-| Change 条目 | `#### Change #N: {标识}/{路径}`,路径**必须**带 `{标识}/` 前缀 |
-| 验证用例 (V) | **不按仓分组**,按业务场景聚合,一个场景可横跨多仓 |
-
-完整规则见 [AGENTS.md](../AGENTS.md) §1.5。
-
-```markdown
-## 变更清单
-
-#### {仓库标识} 变更
-
-> KD-1 / V-1 主要约束 {仓库标识} 仓的接口编排与入参校验
-
-#### Change #1: `{标识}/{路径}`
-**遵循决策**: KD-1
-**验证**: V-1
-```
-
-> 0 代码仓项目不分仓。Change 直接列在 `## 变更清单` 下,视为单一分组。
+关联多个代码仓时，Change 按仓分组、验证用例按业务场景聚合，规则见 [AGENTS.md](../AGENTS.md) §1.5 与 [schema/plan.md](../schema/plan.md)；0 代码仓项目不分仓。
 
 ## 状态
 
-`Draft → Ready → Implemented`。**agent 的写入上限是 `Draft`**;`Ready` 由人工在 `## 复审 (Review)` 段签署三行后写入。
-0 关联代码仓时停留在 `Ready`,标记 "Awaiting TDD in external code repo"。
+规格状态固定为 `Draft` / `Ready` / `Implemented` / `Deprecated`，只由 `ssdctl advance` 按 [schema/criteria.json](../schema/criteria.json) 的判据推进：agent 的权限上限是 `Ready`；`Implemented` 仅凭外部事实，且 PRD / Tech Design / Plan 三件套同时生效；`Deprecated` 仅凭外部事实并级联下游。复审段的四行（`评审人` / `评审日期` / `评审结论` / `评审方式`）与状态块由 `advance` 写入或校验，不得手改。详见 [WORKFLOW.md](../WORKFLOW.md) §5。
 
-## 模板
+## 模板与相关文档
 
-见 [schema/plan.md](../schema/plan.md)
-
-## 下一步
-
-按 Plan 进入 TDD 循环(Red → Green → Refactor),完成后回写 PRD / Tech Design / Plan 三件套状态为 `Implemented`。
+- 模板：[schema/plan.md](../schema/plan.md)
+- 流程、状态与任务边界：[WORKFLOW.md](../WORKFLOW.md)
+- 仓库拓扑、跨仓引用与证据锚点：[AGENTS.md](../AGENTS.md)
+- 相关记录：[task/README.md](../task/README.md)、[transaction/README.md](../transaction/README.md)

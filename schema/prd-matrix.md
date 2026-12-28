@@ -34,9 +34,9 @@
 
 | # | 节点 A | 关系 | 节点 B | 备注 |
 |---|--------|------|--------|------|
-| 1 | PRD-20260819-01 | inherit | PRD-20260805-03 | 复用了上游设计 |
-| 2 | PRD-20260820-04 | supersede | PRD-20260810-01 | 新版替代旧版 |
-| 3 | PRD-20260821-02 | depend | PRD-20260819-05 | 依赖上游模块 |
+| 1 | prd/2026-08-19/login.md | inherit | prd/2026-08-05/auth.md | 复用了上游设计 |
+| 2 | prd/2026-08-20/login-v2.md | supersede | prd/2026-08-10/login-v1.md | 新版替代旧版 |
+| 3 | prd/2026-08-21/checkout.md | depend | prd/2026-08-19/cart.md | 依赖上游模块 |
 ```
 
 ---
@@ -45,7 +45,7 @@
 
 | 校验项 | 说明 |
 |--------|------|
-| 节点标识存在性 | 节点 A/B 必须在 PRDS.md 台账登记或 prd/{date}/{topic}.md 存在 |
+| 节点路径存在性 | 节点 A/B 必须是 `prd/{date}/{topic}.md` 形式的真实仓内路径；台账标识不再接受 |
 | 关系类型枚举 | 关系值必须 ∈ {supersede, inherit, depend, shared, conflict, relate, split-from, merge-into} |
 | supersede 一致性 | 关系=supersede 时, 被替代者 (节点 B) 状态必须为 Deprecated |
 | 双向一致性 | 已 Deprecated 的 PRD 必须有 supersede 边指向它 (反向) |
@@ -68,3 +68,4 @@
 | 日期 | 变更 |
 |------|------|
 | {YYYY-MM-DD} | 初始: PRD 关联矩阵模板 (8 类关系, 默认不启用) |
+| 2026-12-21 | 节点示例与校验口径改为实际 PRD 路径，移除 PRD 台账引用 |

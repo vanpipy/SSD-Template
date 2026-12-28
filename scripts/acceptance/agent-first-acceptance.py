@@ -5,7 +5,7 @@
 用法:
     python scripts/acceptance/agent-first-acceptance.py [--write] [--keep]
 
-    --write  额外执行 sync-prd 写模式并检查 README/material 漂移(会改文件,仅在所有 lane 结束后跑)
+    --write  额外执行 sync-stats 写模式并检查 README 漂移(会改文件,仅在所有 lane 结束后跑)
     --keep   保留临时副本(调试用)
 
 退出码:0 全部通过 / 1 有失败项 / 2 用法错。
@@ -435,7 +435,7 @@ def a9_text_hygiene(cwd: Path) -> None:
     ph = re.compile(r"\{[^}\n]+\}")
     ph_hits = []
     overview = {"prd/README.md", "tech_design/README.md", "plan/README.md",
-                "test_cases/README.md", "material/README.md"}
+                "test_cases/README.md"}
     for d in ("prd", "tech_design", "plan", "test_cases"):
         base = cwd / d
         if not base.exists():
@@ -658,12 +658,12 @@ def main() -> int:
             print(f"(kept: {clone})")
 
     if "--write" in args:
-        rc, out = py_run(["scripts/sync-prd.py"], ROOT)
-        rc2, out2 = sh(f'"{GIT}" status --porcelain -- README.md material/', ROOT)
+        rc, out = py_run(["scripts/sync-stats.py"], ROOT)
+        rc2, out2 = sh(f'"{GIT}" status --porcelain -- README.md', ROOT)
         record(
             "A-1w",
             rc2 == 0 and not out2.strip(),
-            f"sync-prd 写模式 rc={rc}; 漂移条目: {out2.strip() or '无'}",
+            f"sync-stats 写模式 rc={rc}; 漂移条目: {out2.strip() or '无'}",
         )
 
     print("\n" + "=" * 62)

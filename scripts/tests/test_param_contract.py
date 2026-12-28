@@ -68,22 +68,27 @@ def criterion_dict(kind: str, params: dict, ident: str = "T-PARAM") -> dict:
     }
 
 
-def write_criteria(criteria: list[dict]) -> Path:
-    root = Path(tempfile.mkdtemp())
-    path = root / "criteria.json"
-    path.write_text(
-        json.dumps({"version": 1, "criteria": criteria}, ensure_ascii=False),
-        encoding="utf-8",
-        newline="\n",
-    )
-    return path
-
-
 class ParamContractTests(unittest.TestCase):
     """加载期:参数写错 ⇒ 抛错。"""
 
+    def setUp(self):
+        tempdir = tempfile.TemporaryDirectory(prefix="param-contract-")
+        self.addCleanup(tempdir.cleanup)
+        self._criteria_dir = Path(tempdir.name)
+        self._criteria_count = 0
+
+    def write_criteria(self, criteria: list[dict]) -> Path:
+        self._criteria_count += 1
+        path = self._criteria_dir / f"criteria-{self._criteria_count}.json"
+        path.write_text(
+            json.dumps({"version": 1, "criteria": criteria}, ensure_ascii=False),
+            encoding="utf-8",
+            newline="\n",
+        )
+        return path
+
     def _assert_rejects(self, kind: str, params: dict, needle: str = "") -> None:
-        path = write_criteria([criterion_dict(kind, params)])
+        path = self.write_criteria([criterion_dict(kind, params)])
         with self.assertRaises(CriteriaError) as ctx:
             load_criteria(path)
         if needle:
@@ -176,14 +181,14 @@ class ParamContractTests(unittest.TestCase):
         """反向检查:`require_field: true` 是合法参数,必须能加载(别把门禁焊死)。"""
         params = dict(FULL_PARAMS["coverage_complete"])
         params["require_field"] = True
-        path = write_criteria([criterion_dict("coverage_complete", params)])
+        path = self.write_criteria([criterion_dict("coverage_complete", params)])
         criteria = load_criteria(path)
         self.assertEqual(1, len(criteria))
         self.assertIs(True, criteria[0].params["require_field"])
 
     def test_valid_criteria_still_load(self):
         """反向检查:参数合法的判据必须仍能加载(别把门禁焊死)。"""
-        path = write_criteria(
+        path = self.write_criteria(
             [
                 criterion_dict(kind, dict(params), ident=f"T-OK-{index}")
                 for index, (kind, params) in enumerate(sorted(FULL_PARAMS.items()))

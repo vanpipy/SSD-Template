@@ -12,7 +12,7 @@ description: >-
 
 从 Ready 状态的 PRD + Tech Design 生成结构化黑盒测试用例（Markdown，模板 `schema/test_case.md`），产出到 `test_cases/{YYYY-MM-DD}/`。
 
-> **前缀路由**：README 登记表 `TEST-*` 前缀条目以本 skill 为流水线入口。测试类素材（`material/{date}/{file}.md`）可直接转化为 Layer 4 用例，元信息「来源」行指向素材路径（追溯校验已支持 `material/*` 前缀）。
+> **前缀路由**：README 登记表 `TEST-*` 前缀条目以本 skill 为流水线入口。外部输入通过 `transaction append --direction in` 记录，可作为转化为 Layer 4 用例的输入；元信息「来源」行引用 Transaction 记录或上游 PRD。
 
 > **v2.1 机制对齐（2026-08-06）**：
 > - 输出口径由 YAML 改为 **Markdown**（对齐全部存量与判据校验）
@@ -75,7 +75,7 @@ Step 6: Writing             → 输出 Markdown 用例 + 要点 + 索引再生�
 | `Implemented` | **外部事实** | agent（机器代写）| 用例实际执行通过且有外部事实依据后 `advance --to Implemented`; 不得编造依据 |
 | `Deprecated` | **外部事实** | agent（机器代写）| 需 `external:` 依据（不允许 `criteria:`）; 由 `sync-status` 编排级联 |
 
-- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要改结果就在仓内新增素材, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
+- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要补充输入就通过 `transaction append --direction in` 写入事务记录, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
 - **复审块 4 行**（`评审人` / `评审日期` / `评审结论` / `评审方式`）由 agent 起草自评: `评审人` 写 `agent:<id>`，`评审方式` 写 `自动判据`; **agent 绝不写 `human:` 前缀，也不代填人名**。
 - **状态块永远由 `ssdctl advance` 写**; skill 与 agent 都不手改状态行，也不教人手改。
 
@@ -130,7 +130,7 @@ Step 6 写用例文档时, 元信息表必须与 `schema/test_case.md` 的 10 �
 | 重读源文档 | Step 3 提取一次，后续靠索引 |
 | 手改 `_index.md` | 跑索引再生成（`ssdctl gate` 会一并再生）|
 | 自造状态名（Reviewed/Approved） | 统一枚举 Draft/Ready/Implemented/Deprecated |
-| 来源引素材路径 | 优先引 `prd/{date}/` 与 TD 目录 |
+| 来源引输入或上游路径 | 优先引 transaction 记录、`prd/{date}/` 与 TD 目录 |
 | But 分支不数不逐条覆盖 (v2.3) | 先 `grep -c '\*\*But\*\*'` 数，每个 But ≥1 条用例 |
 | 只测功能异常，漏环境边界（弱网/静音/重启/角色）(v2.3) | 环境边界 Checklist 逐维对照 |
 | PRD Goal 显式默认值无初始状态用例 (v2.3) | 默认值一律有初始状态验证 |

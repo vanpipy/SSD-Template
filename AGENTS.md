@@ -4,7 +4,7 @@
 >
 > - 流程、状态、判据与任务边界以 `WORKFLOW.md` 为唯一真源；机器判据是 `schema/criteria.json`；命令表的唯一落点是本文件 §3.6；脚本职责与退出码的唯一落点是 [scripts/README.md](scripts/README.md)。
 > - **过程确定、执行自主**：agent 可以产出规格、运行门禁并报告证据，但不得手改状态、复审块、任务账本或派生区块，不得绕过判据或冒充人工。
-> - 人通过新增素材或在 `## 复审 (Review)` 署名接入，与 agent 走同一条 `advance`。提交、合并与发布始终由人控制。
+> - 人通过 `ssdctl transaction append --direction in` 写入外部输入，或在 `## 复审 (Review)` 署名接入；规格推进仍走同一条 `advance`。提交、合并与发布始终由人控制。
 
 ## 1. 仓库
 
@@ -108,13 +108,15 @@ Tech Design 的 `## 实现基线` 记录设计所基于的代码现状快照；�
 ### 3.2 目录与命名
 
 - `prd/{YYYY-MM-DD}/{topic}.md`；`tech_design/{YYYY-MM-DD}-{topic}/`；`plan/{YYYY-MM-DD}-{topic}/{topic}.md`；可选 Layer 4 为 `test_cases/{YYYY-MM-DD}/{topic}.md`（允许 `-smoke` / `-key-points` 后缀）。
+- 外部输入与系统输出的追加记录位于 `transaction/{YYYY-MM-DD}-{name}-{NN}-{in|out}.md`；`{YYYY-MM-DD}-{name}` 是稳定事务标识，`NN` 是两方向共用的递增序号（可跳号，不复用）。它不是规格层，格式与五态见 [transaction/README.md](transaction/README.md) 与 [schema/transaction.md](schema/transaction.md)。
+- 工作定义位于 `task/{transaction-id}/T-{名称}.md`，只写目的、输入、产出、完成条件、依赖与写集，不写状态；状态由 `.swarm/runtime/task-events.jsonl` 的事件回放派生。格式见 [task/README.md](task/README.md) 与 [schema/task.md](schema/task.md)。
 - `topic` 只允许 `^[a-z0-9]+(-[a-z0-9]+)*$`。Tech Design 与 Plan 目录必须带日期前缀；层根只允许 `README.md` 与 `_index.md`。
 - Tech Design 默认 **v4**：`README.md`、`ards.md`、`apis.md`、`data-model.md`。v3 六子文件仅用于存量或显式 opt-in，模板在 `schema/tech_design/` 与 `schema/tech_design/v3/`。
 - Tech Design 引用 PRD 写 `../../prd/{date}/{topic}.md`，Plan 引用 Tech Design 写 `../../tech_design/{date}-{topic}/`；完整追溯规则见 `WORKFLOW.md` §4，字段与模板见 `schema/**`。
 
 ### 3.3 状态与署名
 
-- 规格状态只有 `Draft` / `Ready` / `Implemented` / `Deprecated`，不得自造；任务状态是另一条轴，见 `WORKFLOW.md` §7.2。不存在 `Implementing` 中间态。
+- 规格状态只有 `Draft` / `Ready` / `Implemented` / `Deprecated`，不得自造；任务与事务状态是另一条轴，见 `WORKFLOW.md` §2 与 §7。不存在 `Implementing` 中间态。
 - `Draft` 由产出者写入初始状态块（后三行可省）。`Ready` 只在全部 `blocking:true` 判据通过且上游就绪后由 `ssdctl advance` 写入；失败的非阻断项必须在复审段写明对应判据 id。agent 的权限天花板是 `Ready`，`Implemented` 只依据外部事实。
 - 状态推进与复审块只能由 `advance` 代写，不得手改；`--to` 不含 `Draft`，`verify` 回读状态块与复审块是否自洽，`advance --dry-run` 只做推进预演而不写盘。复审块非空时 `advance` 原样保留。`Implemented` 对 PRD / Tech Design / Plan 三件套同时生效；`Deprecated` 仅凭 `external:` 依据，并级联到引用它的下游 TD / Plan / Test Case。
 - `human:` 前缀和人工 handle 只能由人自己写；agent 一律署 `agent:<id>`，不得代填人名或伪称“人工介入”。`--actor` 只接受 `agent:<id>`；`--external <ref>` 提供外部依据，也可写在制品正文的 `external:` token 中。状态机与字段全文见 `WORKFLOW.md` §5。
@@ -122,14 +124,14 @@ Tech Design 的 `## 实现基线` 记录设计所基于的代码现状快照；�
 ### 3.4 门禁与校验
 
 - 门禁的权威定义在 `schema/**`，blocking 阈值与仓库层判据在 `schema/criteria.json`，脚本职责与门禁清单只在 `scripts/README.md`。交互式改稿优先用 `validate-spec`；本仓自主流水线与 CI 可按 `WORKFLOW.md` §6 直接调用 `ssdctl`。
-- `bash scripts/ssdctl.sh gate` 聚合强制门禁与判据；`scan --check` 检查跨制品一致性；`verify` 复核单个制品；`task verify` 检查任务停滞与账本。退出码决定格式与追溯是否通过，**全部 `✓` 不等于可 `Ready`**；推进只由判据与 `advance` 决定。
+- `bash scripts/ssdctl.sh gate` 聚合强制门禁与判据，内含 `check-transactions.py` 与 `check-tasks.py`；`scan --check` 检查跨制品一致性；`verify` 复核单个制品；`task verify` 回放任务账本并提醒停滞。退出码决定格式与追溯是否通过，**全部 `✓` 不等于可 `Ready`**；推进只由判据与 `advance` 决定。
 - `exit 1` 修真实问题、补证据，不得删判据或改门禁绕过；`exit 2` 修命令或环境。失败时保留原始信息与退出码。
 - README 的 `prd-stats` 与用例索引等派生区块由脚本生成，禁止手改。
 
 ### 3.5 禁止行为
 
 - 不修改 `schema/**` 模板（除非显式要求更新规范）；不在 Plan 中写完整实现代码；不遗漏 PRD 场景、反向场景或给定 / 当 / 然后映射；不省略 `tech_design/`、`plan/` 的日期前缀。
-- 不手改状态块、复审块、任务账本、状态格或派生区块；不绕过 skill / `ssdctl` 自行拼装底层 schema / scripts 命令（自主流水线按 `WORKFLOW.md` §6 调用 `ssdctl` 不受此限）。
+- 不手改状态块、复审块、任务事件账本或派生区块；任务文件不含状态格。不绕过 `ssdctl` 追加任务事件或绕过判据推进状态；自主流水线按 `WORKFLOW.md` §6 调用 `ssdctl` 不受此限。
 - 不冒充人工：agent 不写 `human:` 前缀、不代填人名、不把评审方式写成“人工介入”；`Implemented` 和 `Deprecated` 只能凭外部事实，不得凭推断写终态。
 - 不把规格 `Ready` 当成代码已实现；不以聊天、任务标题或任务板补齐需求；不越出任务写集或修改他人制品。
 - 不执行 `git commit` / `push` 或切换分支；`commit` skill 只产出提交消息与待执行命令，提交、合并与发布由人控制。
@@ -152,19 +154,23 @@ bash scripts/ssdctl.sh verify <artifact>
 # 规格状态推进（--to 不含 Draft）
 bash scripts/ssdctl.sh advance <artifact> --to <Ready|Implemented|Deprecated> [--actor agent:<id>] [--external <ref>] [--dry-run]
 
-# Change 级任务（与规格状态是两条轴；语义见 WORKFLOW.md §7）
-bash scripts/ssdctl.sh task scan [--plan <path>] [--json]
-bash scripts/ssdctl.sh task list [--plan <path>] [--json]
-bash scripts/ssdctl.sh task dispatch-plan <plan> [--max-concurrency N] [--json]
-bash scripts/ssdctl.sh task brief <plan> <task_id> [--attempt N] [--json]
-bash scripts/ssdctl.sh task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped> [--actor agent:<id>|human:<name>] [--evidence <ref>] [--dry-run]
-bash scripts/ssdctl.sh task verify --plan <path> [--timeout <秒>] [--json]
-bash scripts/ssdctl.sh task reconcile [--plan <path>] [--timeout <秒>] [--reclaim] [--actor agent:<id>|human:<name>] [--dry-run] [--json]
+# 任务：定义在 task/{transaction-id}/T-{名称}.md；状态由事件账本回放派生（语义见 WORKFLOW.md §7）
+bash scripts/ssdctl.sh task scan [--json]
+bash scripts/ssdctl.sh task list [--json]
+bash scripts/ssdctl.sh task brief <task-ref> [--json]
+bash scripts/ssdctl.sh task verify [--json]
+bash scripts/ssdctl.sh task claim|submit|accept|reject|abandon|drop|block|unblock <task-ref> --actor <agent:<id>|human:<name>> [--evidence <ref>|--reason <说明>] [--at <带时区 ISO-8601>]
+
+# 事务：外部输入与系统输出的唯一追加入口；scan 派生五态（语义见 WORKFLOW.md §2）
+bash scripts/ssdctl.sh transaction scan [--json]
+bash scripts/ssdctl.sh transaction append <YYYY-MM-DD-name> --direction <in|out> --kind <request|feedback|withdraw|reply|need-info|dispatch|continue|close> [--reply-to <record-id>] [--refs <paths>] [--tasks <task-refs>] [--outcome <converted|answered|no-change|rejected|duplicate|withdrawn>] [--text <内容>] [--at <带时区 ISO-8601>]
 ```
 
 - `advance --dry-run` 只校验不写盘；校验失败不写任何文件。写入采用同目录临时文件 + 原子替换，写前重读决策输入，漂移即拒绝并指名漂移项（`WORKFLOW.md` §6.3）。
-- 任务侧先写 append-only attempt 账本，再更新任务状态格；`Done` 需要机器证据、人工检查与越界检查三条腿。停滞阈值默认 24 小时，`task reconcile` 默认只列，`--reclaim` 才回收（`WORKFLOW.md` §7.2）。
-- 人工署名写在制品的 `## 复审 (Review)` 段；`--external <ref>` 或正文 `external:` token 是外部事实依据。历史决定通道已删除。
+- `task` 事件必填 `--actor`；`claim` 不需其他参数；`submit` / `accept` / `unblock` 必填 `--evidence`；`reject` / `abandon` / `drop` / `block` 必填 `--reason`；`--at` 可选。逐事件前置条件与效果见 `WORKFLOW.md` §7.2。
+- 任务状态只有 `Open` → `Done`（`accept`）或 `Dropped`（`drop`）；重试产生新 attempt。账本在 `.swarm/runtime/task-events.jsonl`，只能由 `ssdctl task <事件>` 追加，不得手改。`task verify` 校验定义/账本并提醒停滞，不改状态。
+- `transaction append` 不带 `--text` 时从标准输入读取正文；只有 `out/close` 写 `--outcome`（`converted` 必须有 `--refs`，`withdrawn` 紧接撤回转 `Withdrawing`）；`--tasks` 只允许 `out/dispatch`、`out/continue`；每条 `out` 必须 `--reply-to` 同事务更早记录。`dispatch` / `continue` 必须至少一个 `--tasks`，全部任务已终态才能 `close`。`transaction/` 与 `task/` 由 `gate` 内置校验，目录不存在则跳过。
+- 人工署名写在制品的 `## 复审 (Review)` 段；`--external <ref>` 或正文 `external:` token 是外部事实依据。外部输入由人用 `transaction append --direction in` 写入。历史决定通道已删除。
 
 包装器依次探测 `$SSDCTL_PYTHON`、`python3`、`python`、`py -3` 与 DSH runtime，并逐个自检；都不行时 exit 2。`--python` 输出对当前 shell 可执行的绝对路径（WSL 与 PowerShell / Git Bash 的路径不可互传）。测试：
 
@@ -175,21 +181,20 @@ PY="$(bash scripts/ssdctl.sh --python)"
 
 ### 3.7 Skill 清单
 
-skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的宿主自动发现，否则直接读同一批文件。仓内共 9 个：
+skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的宿主自动发现，否则直接读同一批文件。仓内共 8 个：
 
 | # | skill | 作用 |
 |---|-------|------|
-| 1 | `to-prd` | 原始素材 → PRD |
+| 1 | `to-prd` | 外部输入 → PRD |
 | 2 | `to-tech-design` | PRD → Tech Design（默认 v4 四子文件） |
 | 3 | `to-plan` | PRD + Tech Design → Plan |
 | 4 | `validate-spec` | 全量校验与证据锚点抽查（不产出制品） |
 | 5 | `to-test-cases` | PRD + TD → 黑盒用例（可选 Layer 4） |
 | 6 | `sync-status` | 四层生命周期编排；状态行仍由 `ssdctl advance` 写 |
-| 7 | `sync-prd` | 可选层：PRD 台账同步与根 README 统计块 |
-| 8 | `to-deep-understand` | 可选层：深度理解底座 `deep/` |
-| 9 | `commit` | 辅助工具：产出符合仓库约定的 commit message，不执行提交 |
+| 7 | `to-deep-understand` | 可选层：深度理解底座 `deep/` |
+| 8 | `commit` | 辅助工具：产出符合仓库约定的 commit message，不执行提交 |
 
-`sync-prd` 与 `to-deep-understand` 默认不启用。skill 的 front matter 只保留 `name` 与 `description`；执行细节全在正文。
+`to-deep-understand` 默认不启用。skill 的 front matter 只保留 `name` 与 `description`；执行细节全在正文。根 README 的统计块由 `scripts/sync-stats.py` 再生，不属于 skill。
 
 ### 3.8 快速定位
 
@@ -211,7 +216,7 @@ skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的�
 ### A. fork 清单
 
 - 填写 §1.1 仓库清单、§1.3 各代码仓的 `AGENTS.md` 路径，以及 §2 项目信息。
-- 改写 `README.md` 的项目自述、样例 / 实例数量与门禁说明；门禁数量引用 `scripts/README.md` §2.2，不写死。
+- 改写 `README.md` 的项目自述、样例 / 实例数量与门禁说明；门禁数量引用 `scripts/README.md` §4，不写死。
 - 保留 §3 的使用契约与 `WORKFLOW.md`；本仓始终是规格仓，业务代码只在登记的外部代码仓实现。
 
 ### B. Evaluator（当前不启用）

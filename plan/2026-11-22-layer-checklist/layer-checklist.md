@@ -17,20 +17,20 @@
 
 > 快速扫读所有 Change, 详细策略约束见下方「变更清单」各小节
 
-| # | 文件路径 | 类型 | 遵循决策 | 验证 | 状态 |
-|---|---------|------|----------|------|------|
-| 1 | `schema/prd-checklist.md` | 新增 | KD-1 | V-1 / V-12 / criteria:CHANGE-PLAN-001 | ⬜ 待实现 |
-| 2 | `schema/tech_design-checklist.md` | 新增 | KD-1 | V-2 / V-12 / criteria:CHANGE-PLAN-002 | ⬜ 待实现 |
-| 3 | `schema/plan-checklist.md` | 新增 | KD-1 | V-3 / V-12 / criteria:CHANGE-PLAN-003 | ⬜ 待实现 |
-| 4 | `schema/test_case-checklist.md` | 新增 | KD-1 | V-4 / V-12 / criteria:CHANGE-PLAN-004 | ⬜ 待实现 |
-| 5 | `schema/prd.md` | 修改 | KD-1 / KD-6 | V-5 / criteria:CHANGE-PLAN-005 | ⬜ 待实现 |
-| 6 | `schema/tech_design/README.md` | 修改 | KD-1 / KD-6 | V-6 / criteria:CHANGE-PLAN-006 | ⬜ 待实现 |
-| 7 | `schema/plan.md` | 修改 | KD-1 / KD-6 | V-7 / criteria:CHANGE-PLAN-007 | ⬜ 待实现 |
-| 8 | `schema/test_case.md` | 修改 | KD-1 / KD-6 | V-8 / criteria:CHANGE-PLAN-008 | ⬜ 待实现 |
-| 9 | `prd/2026-11-22/layer-checklist.md` | 修改 | KD-2 / KD-3 / KD-6 | V-9 / criteria:CHANGE-PLAN-009 | ⬜ 待实现 |
-| 10 | `tech_design/2026-11-22-layer-checklist/README.md` | 修改 | KD-2 / KD-3 / KD-6 | V-10 / criteria:CHANGE-PLAN-010 | ⬜ 待实现 |
-| 11 | `plan/2026-11-22-layer-checklist/layer-checklist.md` | 修改 | KD-2 / KD-3 / KD-6 | V-11 / criteria:CHANGE-PLAN-011 | ⬜ 待实现 |
-| 12 | `WORKFLOW.md` | 修改 | KD-5 | V-12 / criteria:CHANGE-PLAN-012 | ⬜ 待实现 |
+| # | 文件路径 | 类型 | 遵循决策 | 验证 | 同提交组 | 依赖 |
+|---|---------|------|----------|------|----------|------|
+| 1 | `schema/prd-checklist.md` | 新增 | KD-1 | V-1 / V-12 / criteria:CHANGE-PLAN-001 |  |  |
+| 2 | `schema/tech_design-checklist.md` | 新增 | KD-1 | V-2 / V-12 / criteria:CHANGE-PLAN-002 |  |  |
+| 3 | `schema/plan-checklist.md` | 新增 | KD-1 | V-3 / V-12 / criteria:CHANGE-PLAN-003 |  |  |
+| 4 | `schema/test_case-checklist.md` | 新增 | KD-1 | V-4 / V-12 / criteria:CHANGE-PLAN-004 |  |  |
+| 5 | `schema/prd.md` | 修改 | KD-1 / KD-6 | V-5 / criteria:CHANGE-PLAN-005 |  |  |
+| 6 | `schema/tech_design/README.md` | 修改 | KD-1 / KD-6 | V-6 / criteria:CHANGE-PLAN-006 |  |  |
+| 7 | `schema/plan.md` | 修改 | KD-1 / KD-6 | V-7 / criteria:CHANGE-PLAN-007 |  |  |
+| 8 | `schema/test_case.md` | 修改 | KD-1 / KD-6 | V-8 / criteria:CHANGE-PLAN-008 |  |  |
+| 9 | `prd/2026-11-22/layer-checklist.md` | 修改 | KD-2 / KD-3 / KD-6 | V-9 / criteria:CHANGE-PLAN-009 |  |  |
+| 10 | `tech_design/2026-11-22-layer-checklist/README.md` | 修改 | KD-2 / KD-3 / KD-6 | V-10 / criteria:CHANGE-PLAN-010 |  |  |
+| 11 | `plan/2026-11-22-layer-checklist/layer-checklist.md` | 修改 | KD-2 / KD-3 / KD-6 | V-11 / criteria:CHANGE-PLAN-011 |  |  |
+| 12 | `WORKFLOW.md` | 修改 | KD-5 | V-12 / criteria:CHANGE-PLAN-012 |  |  |
 
 ---
 

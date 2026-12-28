@@ -16,13 +16,13 @@
 
 ## 变更索引 (Change Index)
 
-| # | 文件路径 | 类型 | 遵循决策 | 验证 | 状态 |
-|---|---------|------|----------|------|------|
-| 1 | `schema/change-criteria.json` | 修改 | KD-1 | V-1 / criteria:CHANGE-PLAN-013 | ⬜ 待实现 |
-| 2 | `prd/2026-11-28/per-change-scope.md` | 新增 | KD-1 | V-2 / criteria:CHANGE-PLAN-014 | ⬜ 待实现 |
-| 3 | `tech_design/2026-11-28-per-change-scope/README.md` | 新增 | KD-2 | V-3 / criteria:CHANGE-PLAN-015 | ⬜ 待实现 |
-| 4 | `plan/2026-11-28-per-change-scope/per-change-scope.md` | 新增 | KD-2 | V-4 / criteria:CHANGE-PLAN-016 | ⬜ 待实现 |
-| 5 | `test_cases/2026-11-28/per-change-scope.md` | 新增 | KD-2 | V-5 / criteria:CHANGE-PLAN-017 | ⬜ 待实现 |
+| # | 文件路径 | 类型 | 遵循决策 | 验证 | 同提交组 | 依赖 |
+|---|---------|------|----------|------|----------|------|
+| 1 | `schema/change-criteria.json` | 修改 | KD-1 | V-1 / criteria:CHANGE-PLAN-013 |  |  |
+| 2 | `prd/2026-11-28/per-change-scope.md` | 新增 | KD-1 | V-2 / criteria:CHANGE-PLAN-014 |  |  |
+| 3 | `tech_design/2026-11-28-per-change-scope/README.md` | 新增 | KD-2 | V-3 / criteria:CHANGE-PLAN-015 |  |  |
+| 4 | `plan/2026-11-28-per-change-scope/per-change-scope.md` | 新增 | KD-2 | V-4 / criteria:CHANGE-PLAN-016 |  |  |
+| 5 | `test_cases/2026-11-28/per-change-scope.md` | 新增 | KD-2 | V-5 / criteria:CHANGE-PLAN-017 |  |  |
 
 ---
 
@@ -251,7 +251,7 @@
 
 - [ ] `scripts/ssdctl.py criteria` 对两份 Plan 制品与第二份 PRD / Tech Design / Test Case 均退出 0
 - [ ] `scripts/ssdctl.py gate` 退出 0; 若因并行 lane 在途而红, 指出判据 id 与文件行号并报告
-- [ ] 机器写块 (`scripts/sync-prd.py` / `scripts/sync-test-index.py`) 由脚本重写, 不手改
+- [ ] 机器写块 (`scripts/sync-stats.py` / `scripts/sync-test-index.py`) 由脚本重写, 不手改
 
 ## 复审 (Review)
 

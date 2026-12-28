@@ -136,7 +136,7 @@ v4 的 `README.md` 含 `## 实现基线` 段, 固定 6 列（仓库 / 分支 / S
 | 把状态翻成 `Implemented` | agent (外部事实) | 需 `external:` 依据（`advance --external <ref>`, 或制品正文里的 `external:` token）; PRD / Tech Design / Plan 三件套必须同时推进 |
 | 把状态改成 `Deprecated` | agent 或人工 | 需 `external:` 依据 (不允许 `criteria:`); 上游 PRD 已 Deprecated 之后的机械级联由 agent 执行 |
 
-- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要改结果就在仓内新增素材, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
+- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要补充输入就通过 `transaction append --direction in` 写入事务记录, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
 - **状态块永远由 `ssdctl advance` 写**; skill 与 agent 都不手改状态行, 也不教人手改。
 - **agent 的状态上限是 `Ready`**; `Implemented` 仍需外部事实证据, 不靠 agent 自述。
 
@@ -441,4 +441,3 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 - <repo>/schema/tech_design/v3/（v3 存量模板目录）
 - <repo>/scripts/ssdctl.py（判据与门禁唯一入口）
 - <repo>/WORKFLOW.md（完整工作流）
-

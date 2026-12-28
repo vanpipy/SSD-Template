@@ -2,7 +2,7 @@
 name: validate-spec
 description: >-
   跑仓内判据与门禁, 输出统一报告 (v2.0)。判据与门禁一律经 scripts/ssdctl.py (gate / criteria / scan --check / verify),
-  不再逐个手拼校验脚本。支持 v4/v3 双模式 TD + 可选层 (test_cases/ 台账/ 关联矩阵/ deep/ 按存在与否条件启用)
+  不再逐个手拼校验脚本。支持 v4/v3 双模式 TD + 可选层 (test_cases/ 关联矩阵/ deep/ 按存在与否条件启用)
   + 证据锚点人工抽查 (只报 ⚠, 不改退出码) + skill 目录自检 (skills-integrity.sh)。
   Use when 完成 PRD / Tech Design / Plan 产出后, 需要验证是否符合判据; 或修改存量 spec 文件后, 需要确认无新违规。
 ---
@@ -67,7 +67,6 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 可选层 | 启用条件 | 不存在时的行为 |
 |--------|----------|----------------|
 | Layer 4 测试用例 | `test_cases/` 目录存在 | 跳过 T9 / T11 / T12 用例相关检查 |
-| PRD 台账 | `material/{date}/PRDS.md` 存在（`schema/prd-ledger.md` 模板）| 跳过台账一致性检查 |
 | PRD 关联矩阵 | 根 `README.md` 含「PRD关联矩阵」章节 | 跳过关系边检查 |
 | 理解层 `deep/` | `deep/` 目录存在 | **本 skill 完全不校验 `deep/` 内容**（见下）|
 | 实现基线 | 项目关联代码仓（AGENTS.md §1.1 登记了非 A 标识）且 TD 目录存在 | 0 代码仓项目跳过基线核对 |
@@ -174,7 +173,6 @@ git -C <仓库本地路径> show <短SHA>:<路径> | wc -l
 | 层 | 状态 | 说明 |
 |----|------|------|
 | test_cases/ | ○ 未启用 / ✓ 已启用 | 目录不存在则跳过 |
-| PRD 台账 | ○ 未启用 / ✓ 已启用 | 无 PRDS.md 则跳过 |
 | PRD 关联矩阵 | ○ 未启用 / ✓ 已启用 | README 无该章节则跳过 |
 | deep/ 理解层 | 不校验 | 本 skill 不覆盖 |
 | 实现基线 | ○ 跳过 / ✓ 已核对 | 0 代码仓则跳过 |
@@ -351,7 +349,6 @@ Agent: ✓ 命名与层结构: 制品 0 个 (可选层未启用, 跳过)
 Agent: ✓ 追溯: 0 项全部通过
 Agent: ### 可选层状态
 Agent: | test_cases/ | ○ 未启用 | 目录不存在则跳过 |
-Agent: | PRD 台账 | ○ 未启用 | 无 PRDS.md 则跳过 |
 Agent: | PRD 关联矩阵 | ○ 未启用 | README 无该章节则跳过 |
 Agent: | deep/ 理解层 | 不校验 | 本 skill 不覆盖 |
 Agent: ✅ 校验通过

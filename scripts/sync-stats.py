@@ -1,24 +1,13 @@
 #!/usr/bin/env python3
-"""sync-prd.py —— PRD 台账登记 + 规格统计同步(幂等)(`scripts/sync-prd.sh` 的 Python 端口)。
+"""sync-stats.py — regenerate the derived spec statistics in root README.md.
 
-本文件是 bash 原件 `scripts/sync-prd.sh` 的**逐字节等价**实现:同一 corpus、同一
-`--root` 下,stdout / stderr 逐字节相同、退出码相同,落盘的文件树也逐字节相同。
-唯一的凭据是仓内 corpus(`scripts/tests/fixtures/sync-prd-corpus.json`)里的 golden ——
-golden 由 **bash 原件**采集(原件的 SHA-1 记在 fixture 的 `source_sha1` 里);端口实现
-**不得**自己生成 golden(那是同源污染,验收会被推翻)。
+The only write target is the block between ``<!-- prd-stats:begin -->`` and
+``<!-- prd-stats:end -->``. Inputs are the four artifact layers actually present
+in the repo; external inputs live in ``transaction/`` and are listed by
+``ssdctl transaction scan`` instead of being mirrored into a ledger here.
 
-端口的硬约束:
-  - **单进程**:不 spawn 任何子进程。原件的 `grep -n`、`grep -c`、`sed -n`、`awk`、
-    `tr | wc`、`date`、`basename`、`dirname` 全部由 Python 标准库复现。
-  - **写模式等价**:只写两处 —— `material/{YYYY-MM-DD}/PRDS.md`(补登骨架行 + 把状态列
-    标记为 待分析 / 待抓取)与根 `README.md` 的 `<!-- prd-stats:begin -->` …
-    `<!-- prd-stats:end -->` 标记块(标记块之外的内容永不触碰);不做任何 git 写操作。
-  - **逐字节**:符号、全角标点、空格、输出顺序、行尾换行全部照抄原件;比对按 bytes。
-  - **CLI 契约不变**:`--json` / `--root DIR` / `--check`;退出码
-    0=已同步且无待办行 1=存在待办行(或 `--check` 下漂移) 2=调用/环境错误。
-
-用法:
-    python scripts/sync-prd.py [--json] [--root DIR] [--check]
+CLI: ``--json`` / ``--root DIR`` / ``--check``.
+Exit 0 = in sync (or updated); 1 = drift under --check; 2 = usage/environment.
 """
 
 from __future__ import annotations
@@ -44,25 +33,6 @@ STATE_TOKENS = ("Draft", "Ready", "Implemented", "Deprecated")
 
 #: `[[:space:]]` 在 C.UTF-8 locale 下 = ASCII 空白集合(不含 \r 之外的其它 Unicode 空白)。
 ASCII_WS = " \t\n\r\f\v"
-
-#: 台账表头(原件的 LEDGER_HEADER,11 列)—— 新建台账时逐字写入。
-LEDGER_HEADER = (
-    "| # | ID | PRD 名称 | 优先级 | 验收要点 | 状态 | 来源 | 关联素材 | 创建时间 | 更新时间 | 提出人 |\n"
-    "|---|----|---------|--------|----------|------|------|----------|----------|----------|--------|"
-)
-
-#: 台账列的默认位置(原件在表头缺列时用的兜底值)。
-DEFAULT_COLS = {
-    "id": 3,
-    "num": 2,
-    "st": 7,
-    "mat": 9,
-    "pri": 5,
-    "own": 12,
-    "src": 8,
-    "tm": 10,
-}
-
 
 def _configure_stdio() -> None:
     """Windows 控制台默认 GBK,直接打印 ✓/✗/⚠/· 会抛 UnicodeEncodeError。
@@ -219,7 +189,7 @@ def _color_codes() -> tuple[str, str, str, str, str]:
 # 漂移修复命令(相对**仓根**、可直接复制执行)。
 # 契约 R12-D4:统计块 / 台账漂移是**隐式依赖** —— 光说「漂移了」不等于「知道怎么修」,
 # 所以修复命令必须贴在漂移行旁边;命令只此一份,别在别处再写一遍。
-REPAIR_COMMAND = "python scripts/sync-prd.py"
+REPAIR_COMMAND = "python scripts/sync-stats.py"
 
 
 class Reporter:
@@ -259,8 +229,7 @@ class Reporter:
         每条漂移各带一行 —— 统计块漂移与台账漂移是**两处不同的写入目标**,
         原因不同、修复行也不同,不得混成一条。
 
-        JSON 模式的载荷键序是**冻结契约**(见 `scripts/tests/test_sync_prd_port.py`
-        的 `test_port_uses_new_identity`),所以这里不给 JSON 加字段 ——
+        JSON 模式的载荷键序是**冻结契约**,所以这里不给 JSON 加字段 ——
         修复命令只出现在人类可读输出里。
         """
         if not self.json_mode:
@@ -377,276 +346,6 @@ def _distribution(counts: dict[str, int]) -> str:
     return " · ".join(parts)
 
 
-# ---------------------------------------------------------------------------
-# 台账(可选层 material/{date}/PRDS.md)
-# ---------------------------------------------------------------------------
-
-
-def _ledger_cols(lines: list[str]) -> tuple[int, int, int, int, int, int, int, int] | None:
-    """从表头推导列位置(原件 `ledger_cols()`)。
-
-    逐行按 `|` 切分,取第 2..NF-1 个单元;命中 `ID` 的**第一行**胜出;
-    缺的列用原件的兜底值。返回 None = 没找到 ID 列。
-    """
-    for line in lines:
-        parts = line.split("|")
-        last = len(parts) - 1  # awk 的 NF
-        found = {"id": 0, "num": 0, "st": 0, "src": 0, "tm": 0, "mat": 0, "pri": 0, "own": 0}
-        for index in range(1, last):
-            cell = _trim_cell(parts[index])
-            if cell == "ID":
-                found["id"] = index + 1
-            elif cell == "#":
-                found["num"] = index + 1
-            elif cell == "状态":
-                found["st"] = index + 1
-            elif cell == "来源":
-                found["src"] = index + 1
-            elif cell == "创建时间":
-                found["tm"] = index + 1
-            elif cell == "关联素材":
-                found["mat"] = index + 1
-            elif cell == "优先级":
-                found["pri"] = index + 1
-            elif cell == "提出人":
-                found["own"] = index + 1
-        if found["id"]:
-            return (
-                found["id"],
-                found["num"] or DEFAULT_COLS["num"],
-                found["st"] or DEFAULT_COLS["st"],
-                found["mat"] or DEFAULT_COLS["mat"],
-                found["pri"] or DEFAULT_COLS["pri"],
-                found["own"] or DEFAULT_COLS["own"],
-                found["src"] or DEFAULT_COLS["src"],
-                found["tm"] or DEFAULT_COLS["tm"],
-            )
-    return None
-
-
-def _cell(row: str, column: int) -> str:
-    """取一行里第 `column` 个(`|` 切分后的)单元并去掉首尾空格制表符。"""
-    parts = row.split("|")
-    if column - 1 < 0 or column - 1 >= len(parts):
-        return ""
-    return _trim_cell(parts[column - 1])
-
-
-def _is_placeholder_cell(value: str) -> bool:
-    """原件 `is_placeholder_cell()`:空 / `[...]` / `{...}` / 待定 / 待补 / 以 `-` 开头 / `—`。"""
-    if value == "":
-        return True
-    if value.startswith("[") and value.endswith("]"):
-        return True
-    if value.startswith("{") and value.endswith("}"):
-        return True
-    if value in ("待定", "待补", "—"):
-        return True
-    return value.startswith("-")
-
-
-class Ledger:
-    """台账处理状态 —— 原件用全局变量传递,这里用实例字段保持同样的可见性。"""
-
-    def __init__(self, root: Path, check_mode: bool, reporter: Reporter) -> None:
-        self.root = root
-        self.check_mode = check_mode
-        self.reporter = reporter
-        self.pending = 0
-
-
-def _ledger_mark_and_count(ledger: Ledger, ledger_file: Path, batch_dir: Path | None) -> None:
-    """检测待办行;写模式下把「状态列为空/占位符」的行标记为 待分析 / 待抓取。
-
-    原件 `ledger_mark_and_count()` 的逐条对应:列位置从表头推导、孤儿行判定、
-    「来源 external 但创建时间为空」判定、「优先级/提出人未落实」判定、
-    台账哨兵(状态列已含 待分析/待抓取)判定,以及状态列的占位符改写。
-    """
-    reporter = ledger.reporter
-    if not ledger_file.is_file():
-        return
-    text = _read_text(ledger_file)
-    lines = _split_lines(text)
-    cols = _ledger_cols(lines)
-    if cols is None:
-        return
-    id_col, _num_col, st_col, mat_col, pri_col, own_col, src_col, time_col = cols
-
-    patch: dict[int, str] = {}
-    pending = 0
-    base = ledger_file.name
-    batch_prefix = str(batch_dir) + "/" if batch_dir is not None else ""
-
-    for line_number, row in enumerate(lines, start=1):
-        if not row.startswith("|"):
-            continue
-        ledger_id = _cell(row, id_col)
-        if ledger_id in ("", "ID"):
-            continue
-        if "[" in ledger_id or "]" in ledger_id:
-            continue
-        state = _cell(row, st_col)
-        source = _cell(row, src_col)
-        created = _cell(row, time_col)
-        material = _cell(row, mat_col)
-        priority = _cell(row, pri_col)
-        owner = _cell(row, own_col)
-
-        want = ""
-        reason = ""
-        if material.endswith(".md"):
-            root_target = ledger.root / material
-            batch_target = (batch_dir / material) if batch_dir is not None else None
-            missing_at_root = not root_target.exists()
-            missing_at_batch = True if batch_target is None else not batch_target.exists()
-            if missing_at_root and missing_at_batch:
-                want = "待分析"
-                reason = f"关联素材不存在(孤儿行): {material}"
-        if not want:
-            if material.startswith("http://") or material.startswith("https://"):
-                if source == "external" and created == "":
-                    want = "待抓取"
-                    reason = "来源 external 但创建时间为空(待抓取)"
-        if not want and (priority == "待定" or owner == "[待补]"):
-            want = "待分析"
-            reason = f"优先级/提出人未落实(待分析): 优先级={priority} 提出人={owner}"
-
-        if want:
-            pending += 1
-            reporter.warn(f"{base} — 台账行 {ledger_id} {reason}")
-        elif "待分析" in state or "待抓取" in state:
-            pending += 1
-            reporter.warn(f"{base} — 台账行 {ledger_id} 状态为「{state}」(台账哨兵, 待办)")
-
-        if want and _is_placeholder_cell(state):
-            patch[line_number] = want
-
-    if patch:
-        if ledger.check_mode:
-            reporter.err(f"{base} — 台账有未标记的待办行 — 请运行 `scripts/sync-prd.py` 标记")
-            reporter.fix(f"回写 {base} 的台账待办行状态")
-        else:
-            out_lines = []
-            for line_number, row in enumerate(lines, start=1):
-                if line_number in patch:
-                    parts = row.split("|")
-                    index = st_col - 1
-                    if 0 <= index < len(parts):
-                        parts[index] = " " + patch[line_number] + " "
-                        row = "|".join(parts)
-                out_lines.append(row + "\n")
-            _write_text(ledger_file, "".join(out_lines))
-            reporter.note(f"台账标记: {base} 标记 {len(patch)} 行待办")
-
-    ledger.pending += pending
-
-
-def _ledger_register_batch(
-    ledger: Ledger, batch_dir: Path, batch_name: str, ledger_file: Path
-) -> None:
-    """批次台账登记(原件 `ledger_register_batch()`):新建台账 + 补登骨架行。"""
-    reporter = ledger.reporter
-
-    materials: list[Path] = []
-    for path in sorted(batch_dir.glob("*.md"), key=_codepoint_key):
-        if not path.is_file():
-            continue
-        if path.name in ("PRDS.md", "README.md", "_index.md"):
-            continue
-        materials.append(path)
-
-    if not ledger_file.is_file() and not materials:
-        return
-
-    if not ledger_file.is_file():
-        if ledger.check_mode:
-            reporter.err(
-                f"material/{batch_name}/PRDS.md — 批次台账缺失(该批次 {len(materials)} 份素材未登记) "
-                "— 请运行 `scripts/sync-prd.py` 生成"
-            )
-            reporter.fix(f"生成 material/{batch_name}/PRDS.md 台账")
-            return
-        content = (
-            f"# PRD 台账 — material/{batch_name}\n"
-            "\n"
-            "> 由 `scripts/sync-prd.py` 维护(补登骨架行 / 标记待办行)。字段含义见 "
-            "`schema/prd-ledger.md`。\n"
-            "\n"
-            "## PRD台账\n"
-            "\n"
-            f"{LEDGER_HEADER}\n"
-        )
-        try:
-            _write_text(ledger_file, content)
-        except OSError:
-            reporter.err(f"material/{batch_name}/PRDS.md — 台账写入失败")
-            return
-        reporter.note(f"台账新建: material/{batch_name}/PRDS.md")
-
-    text = _read_text(ledger_file)
-    lines = _split_lines(text)
-    if not any(
-        re.fullmatch(r"##[ \t\n\r\f\v]+PRD台账[ \t\n\r\f\v]*", line) for line in lines
-    ):
-        reporter.err(
-            f"material/{batch_name}/PRDS.md — 台账缺少 `## PRD台账` 段, "
-            "无法登记(请人工补上该段标题)"
-        )
-        return
-
-    cols = _ledger_cols(lines)
-    if cols is None:
-        reporter.err(f"material/{batch_name}/PRDS.md — 台账表未找到 `ID` 列, 无法登记")
-        return
-    _id_col, num_col, _st_col, mat_col, _pri_col, _own_col, _src_col, _time_col = cols
-
-    registered: list[str] = []
-    for row in lines:
-        value = _cell(row, mat_col).replace("`", "")
-        if value and value != "关联素材" and not re.fullmatch(r"-+", value):
-            registered.append(value)
-
-    seq = 0
-    for row in lines:
-        value = _cell(row, num_col)
-        if re.fullmatch(r"[0-9]+", value):
-            seq = max(seq, int(value))
-
-    yyyymmdd = batch_name.replace("-", "")
-    new_rows = ""
-    for material in materials:
-        if any(material.name in item for item in registered):
-            continue
-        seq += 1
-        title = material.name[:-3] if material.name.endswith(".md") else material.name
-        new_rows += (
-            f"| {seq} | PRD-{yyyymmdd}-{seq:02d} | {title} | 待定 |  | 待分析 | local | "
-            f"{material.name} | {batch_name} | {batch_name} | [待补] |\n"
-        )
-
-    if new_rows:
-        count = sum(1 for line in new_rows.split("\n") if line.startswith("|"))
-        if ledger.check_mode:
-            reporter.err(
-                f"material/{batch_name}/PRDS.md — 台账缺少 {count} 行素材骨架行 "
-                "— 请运行 `scripts/sync-prd.py` 补登"
-            )
-            reporter.fix(f"补登 material/{batch_name}/PRDS.md 台账骨架行")
-        else:
-            kept = _split_lines_keepends(text)
-            last = 0
-            for index, line in enumerate(kept, start=1):
-                if line.startswith("|"):
-                    last = index
-            merged = "".join(kept[:last]) + new_rows + "".join(kept[last:])
-            _write_text(ledger_file, merged)
-            reporter.note(f"台账补登: material/{batch_name}/PRDS.md 追加 {count} 行骨架")
-
-
-# ---------------------------------------------------------------------------
-# 统计块
-# ---------------------------------------------------------------------------
-
 
 def _count_matrix_edges(lines: list[str]) -> tuple[int, int]:
     """统计 README 里的「关系边表」边数与「演进链索引」链数(原件的两段 awk)。
@@ -709,7 +408,7 @@ def _prefix_lines(text: str) -> str:
 
 def main(argv: list[str]) -> int:
     _configure_stdio()
-    script_path = sys.argv[0] if sys.argv else "sync-prd.py"
+    script_path = sys.argv[0] if sys.argv else "sync-stats.py"
 
     json_mode = False
     check_mode = False
@@ -751,36 +450,12 @@ def main(argv: list[str]) -> int:
     root = Path(os.path.realpath(root_display))
 
     reporter = Reporter(json_mode)
-    ledger = Ledger(root, check_mode, reporter)
 
     # --- 各层计数 ---
     prd = _count_layer(root, "prd", reporter)
     td = _count_layer(root, "tech_design", reporter)
     plan = _count_layer(root, "plan", reporter)
     test = _count_layer(root, "test_cases", reporter)
-
-    # --- 台账(可选层) ---
-    material_dir = root / "material"
-    if material_dir.is_dir():
-        for batch in sorted(material_dir.glob("*/"), key=_codepoint_key):
-            if not batch.is_dir():
-                continue
-            batch_name = batch.name
-            if not DATE_RE.fullmatch(batch_name):
-                continue
-            _ledger_register_batch(ledger, batch, batch_name, batch / "PRDS.md")
-        for ledger_file in sorted(material_dir.glob("*/PRDS.md"), key=_codepoint_key):
-            if not ledger_file.is_file():
-                continue
-            _ledger_mark_and_count(ledger, ledger_file, ledger_file.parent)
-        if ledger.pending == 0:
-            reporter.note("素材区已启用, 台账无待办行")
-    else:
-        reporter.note("素材层未启用(material/ 不存在), 跳过台账登记与待办检查")
-
-    root_ledger = root / "PRDS.md"
-    if root_ledger.is_file():
-        _ledger_mark_and_count(ledger, root_ledger, None)
 
     # --- 生成统计块 ---
     readme = root / "README.md"
@@ -824,7 +499,7 @@ def main(argv: list[str]) -> int:
                 f"Plan {plan['total']} / Test {test['total']})"
             )
         elif check_mode:
-            reporter.err("README.md 规格统计块已过期 — 请运行 `scripts/sync-prd.py` 重新生成")
+            reporter.err("README.md 规格统计块已过期 — 请运行 `scripts/sync-stats.py` 重新生成")
             reporter.fix("回写根 README.md 的 prd-stats 统计块")
             if not json_mode:
                 sys.stdout.write(
@@ -837,7 +512,7 @@ def main(argv: list[str]) -> int:
             kept = _split_lines_keepends(readme_text)
             merged = (
                 "".join(kept[:begin_line])
-                + f"> 统计时间: {now} · 由 `scripts/sync-prd.py` 自动生成\n"
+                + f"> 统计时间: {now} · 由 `scripts/sync-stats.py` 自动生成\n"
                 + body
                 + "\n"
                 + "".join(kept[end_line - 1 :])
@@ -853,23 +528,19 @@ def main(argv: list[str]) -> int:
     if error_count > 0:
         status = "violation"
         exit_code = EXIT_VIOLATION
-    elif ledger.pending > 0:
-        status = "pending"
-        exit_code = EXIT_VIOLATION
     else:
         status = "pass"
         exit_code = EXIT_OK
 
     if json_mode:
         payload = (
-            '{"script":"sync-prd.py",'
+            '{"script":"sync-stats.py",'
             f'"root":"{json_escape(str(root))}",'
             f'"mode":"{"check" if check_mode else "write"}",'
             f'"status":"{status}",'
             f'"exit_code":{exit_code},'
             f'"error_count":{error_count},'
             f'"warning_count":{warning_count},'
-            f'"pending_count":{ledger.pending},'
             f'"counts":{{"prd":{prd["total"]},"tech_design":{td["total"]},'
             f'"plan":{plan["total"]},"test":{test["total"]},"matrix_edges":{edges}}},'
             f'"errors":{json_str_array(reporter.errors)},'

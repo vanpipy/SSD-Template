@@ -52,7 +52,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 |------|------|------|
 | 理解底座 | `deep/`（INDEX.md + topics/ + disambiguation.md + timeline.md + reports/）| 学习成果的持久载体 |
 | 台账扫描器 | `scripts/deep-scan.py` | 语料指纹扫描 + `deep/INDEX.md` 清单段更新 |
-| 规格语料 | `prd/` / `tech_design/` / `plan/` / `test_cases/` / `material/` / `schema/` | 深读的一手来源 |
+| 规格语料 | `prd/` / `tech_design/` / `plan/` / `test_cases/` / `schema/` / `transaction/` | 深读的一手来源 |
 | 仓库清单 | `AGENTS.md` §1.1 | 仓库标识 → 本地路径, 证据锚点与代码核对依据 |
 | 证据锚点约定 | `AGENTS.md` §1.7 | 代码引用格式 `{标识}@{短SHA}:{路径}#L{行号}` |
 
@@ -143,7 +143,7 @@ python3 scripts/deep-scan.py
 ### 2. Modeling Phase (agent 部分)
 
 1. **选靶**: 优先级 = 用户指定 > `C-{n}` 待裁决涉及文档 > `D-{n}` 待核对的代码 > 未闭合 `G-{n}` 中最硬的问题 > 业务语料待更新 > 未学习语料聚簇。**一周期一主题**; 巨型主题可拆多周期, 台账标「部分」。
-2. **读一手语料**: 目标主题相关的 PRD / Tech Design / Plan / 测试用例 / 素材 / 文档。台账覆盖不完备, 关键结论要在**全仓广域**复核后再写入模型。
+2. **读一手语料**: 目标主题相关的 PRD / Tech Design / Plan / 测试用例 / 外部输入（`transaction/`） / 文档。台账覆盖不完备, 关键结论要在**全仓广域**复核后再写入模型。
 3. **写主题模型** `deep/topics/{topic}.md`:
 
 ```markdown
@@ -282,9 +282,8 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 
 ## Related Skills
 
-- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md` / `.agents/skills/to-plan/SKILL.md` / `.agents/skills/to-test-cases/SKILL.md`：主要学习素材的来源层
+- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md` / `.agents/skills/to-plan/SKILL.md` / `.agents/skills/to-test-cases/SKILL.md`：主要规格与输入的来源层
 - `.agents/skills/validate-spec/SKILL.md`：**不校验** `deep/`; 修改 spec 层后用它复核
-- `.agents/skills/sync-prd/SKILL.md`：可选层, 提供素材侧的批次台账视角
 
 ## Cross-References
 

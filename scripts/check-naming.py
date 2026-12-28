@@ -37,7 +37,7 @@ DATETOPIC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$"
 DATE_PREFIX_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-")
 
 #: 层目录(扫描顺序与 bash 原件一致)。
-LAYERS = ("prd", "tech_design", "plan", "test_cases", "material")
+LAYERS = ("prd", "tech_design", "plan", "test_cases")
 
 #: 层根目录里免于内容校验的两个文件。
 ROOT_DOCS = ("README.md", "_index.md")
@@ -210,14 +210,9 @@ def scan_layer(root: Path, layer: str, reporter: Reporter, counters: dict[str, i
                 continue
             counters["files"] += 1
             layer_artifacts += 1
-            if layer == "material":
-                reporter.warn(
-                    f"素材区根目录出现 .md(建议放 {layer}/{{YYYY-MM-DD}}/): {layer}/{base}"
-                )
-            else:
-                reporter.err(
-                    f"层根目录不允许放规格文件(只允许 README.md / _index.md): {layer}/{base}"
-                )
+            reporter.err(
+                f"层根目录不允许放规格文件(只允许 README.md / _index.md): {layer}/{base}"
+            )
             continue
 
         counters["files"] += 1
@@ -291,17 +286,6 @@ def scan_layer(root: Path, layer: str, reporter: Reporter, counters: dict[str, i
                 )
                 continue
             counters["artifacts"] += 1
-        elif layer == "material":
-            if depth != 2:
-                reporter.err(
-                    "形状错误: material/ 下只允许 {YYYY-MM-DD}/*.md 两级结构, "
-                    f"实际深度 {depth}: material/{rel}"
-                )
-                continue
-            if not DATE_RE.fullmatch(parent):
-                reporter.err(f"素材批次目录格式错误(期望 YYYY-MM-DD): material/{parent}")
-                continue
-
     if layer_artifacts == 0:
         reporter.warn(f"层已启用但没有任何规格制品(只有 README.md / _index.md): {layer}/")
 
@@ -350,13 +334,6 @@ def check_single_file(
             )
         else:
             counters["artifacts"] = 1
-    elif layer == "material":
-        if depth != 2:
-            reporter.err(
-                f"形状错误: material/ 下只允许 {{YYYY-MM-DD}}/*.md 两级结构: {trel}"
-            )
-
-
 def main(argv: list[str]) -> int:
     _configure_stdio()
     script_path = sys.argv[0] if sys.argv else "check-naming.py"

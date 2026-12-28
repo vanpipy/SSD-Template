@@ -1,14 +1,14 @@
 ---
 name: to-prd
 description: >-
-  原始需求 → PRD 转换流程, 按 schema/prd.md 模板提炼产出 PRD (v2.0)。Use when 收到 prd/{YYYY-MM-DD}/ 下的原始素材
-  (用户抱怨、会议纪要、技术方案), 需要提炼为符合规范的 PRD 文件 (输出到 prd/{YYYY-MM-DD}/{topic}.md, 无 -processed 后缀)。
+  外部输入 → PRD 转换流程, 按 schema/prd.md 模板提炼产出 PRD (v2.0)。Use when 收到 transaction/ 中已追加的外部输入
+  (用户抱怨、会议纪要、技术方案), 需要提炼为符合规范的 PRD 文件 (输出到 prd/{YYYY-MM-DD}/{topic}.md)。
   agent 自主推进: 判据全绿即由 agent 起草复审自评并用 ssdctl advance 推到 Ready; 人工接入走同一条流水线（在制品复审段写署名, 再跑同一条 advance）。
 ---
 
 # to-prd
 
-将 `prd/{YYYY-MM-DD}/` 下的原始素材提炼为 `prd/{YYYY-MM-DD}/{topic}.md`（**新约定**: 无 `-processed` 后缀）, 遵循 `schema/prd.md` 模板.
+读取 `transaction/` 中已记录的外部输入，将其提炼为 `prd/{YYYY-MM-DD}/{topic}.md`，遵循 `schema/prd.md` 模板。`prd/{date}/` 只放最终 PRD，不放原始文件。
 
 ## 执行阶段 (内部 phase 标识)
 
@@ -18,7 +18,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 | Phase | agent 做什么 |
 |-------|--------------|
-| `reading` | 读取原始素材 (`prd/{date}/`) + `schema/prd.md` 模板 + `schema/criteria.json` 判据 + 项目 `AGENTS.md` §1 |
+| `reading` | 读取 `transaction scan` 找出的输入记录 + `schema/prd.md` 模板 + `schema/criteria.json` 判据 + 项目 `AGENTS.md` §1 |
 | `extracting` | 逐字段提炼 Why / Goal / Scenarios / Out of Scope / Review, 并分配稳定 ID (`AC-n` / `S-n`) |
 | `writing` | 写出 PRD 到 `prd/{date}/{topic}.md` (无 `-processed` 后缀), 状态块写 `Draft` + 状态主体/时间/依据 |
 | `validating` | 跑 `bash scripts/ssdctl.sh criteria <artifact>` 判据校验并汇报退出码 |
@@ -26,7 +26,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 ## When to Use
 
-- 用户提供原始需求（用户抱怨、会议纪要、需求文档），已放入 `prd/{YYYY-MM-DD}/`
+- 用户提供原始需求（用户抱怨、会议纪要、需求文档），已用 `ssdctl transaction append --direction in` 记入 `transaction/`
 - 需要产出符合 `schema/prd.md` 的 PRD
 - 需要自动跑判据校验并由 agent 自主推进到 `Ready`
 
@@ -34,9 +34,10 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 | 输入 | 必填 | 说明 |
 |------|------|------|
-| 日期 `{YYYY-MM-DD}` | 是 | 指定 `prd/{YYYY-MM-DD}/` 分桶 |
+| 日期 `{YYYY-MM-DD}` | 是 | 指定 PRD 输出到 `prd/{YYYY-MM-DD}/` 分桶 |
+| 输入记录 | 是 | `transaction/` 中待处理的外部输入；用 `ssdctl transaction scan --json` 查找 |
 
-示例: 用 `2026-07-03` 的素材产出一份 PRD。
+示例: 读取一条 `2026-07-03` 记录的 `in` 输入，产出一份日期为 `2026-07-03` 的 PRD。
 
 ## Prerequisites
 
@@ -46,7 +47,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 判据权威 | `schema/criteria.json` | 本层判据的唯一权威位置（`ssdctl criteria` 读它）|
 | AGENTS.md | `AGENTS.md` §1 | 注入多仓上下文（如 SSD-Template 关联 client + server）|
 | 判据与门禁入口 | `scripts/ssdctl.py` | **唯一入口**: `criteria` / `gate` / `advance` / `queue` / `scan` / `verify` |
-| 原始素材 | `prd/{YYYY-MM-DD}/*.md` | Layer 0 只读输入 |
+| 外部输入记录 | `transaction/{YYYY-MM-DD}-{name}-{NN}-in.md` | 只读依据；由 `ssdctl transaction append --direction in` 追加，不是规格层 |
 
 ## Core Concept
 
@@ -75,9 +76,9 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 | 输入 | 输出 | 规则 |
 |------|------|------|
-| 1 原始文件 → 1 功能 | 1 PRD | 默认 |
-| 1 原始文件 → N 功能 | N PRD | 按功能拆 |
-| N 原始文件 → 1 功能 | 1 PRD | 合成 |
+| 1 条输入 → 1 功能 | 1 PRD | 默认 |
+| 1 条输入 → N 功能 | N PRD | 按功能拆 |
+| N 条输入 → 1 功能 | 1 PRD | 合成 |
 
 ## 状态推进边界 (agent 主导, 人工可选手动介入)
 
@@ -90,7 +91,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 把状态翻成 `Ready` | **agent**（判据全绿时）| `bash scripts/ssdctl.sh advance <artifact> --to Ready`; blocking 判据全绿且上游 `Ready` 即成立 |
 | 把状态翻成 `Implemented` | agent（凭外部事实）| 需 `external:` 依据（如外部代码仓 PR merged）; PRD / Tech Design / Plan 三件套必须同时回写 |
 | 把状态改成 `Deprecated` | agent（凭外部事实）| 依据**不能**是 `criteria:`; 必须是 `external:<ref>`（用 `advance --external <ref>`, 或写在制品正文里）|
-| 人工复核 / 驳回 / 挂起 | 人工（**可选**）| 人在制品 `## 复审 (Review)` 段自己写署名; 或在仓内新增素材; 然后跑**同一条** `advance`, 机器原样保留该复审块 |
+| 人工复核 / 驳回 / 挂起 | 人工（**可选**）| 人在制品 `## 复审 (Review)` 段自己写署名; 或用 `transaction append --direction in` 追加输入; 然后跑**同一条** `advance`, 机器原样保留该复审块 |
 
 - **状态块 4 行由 `ssdctl advance` 写**: agent 不手改状态行, 也不教人手改; 手改会被 `ssdctl verify` 判为状态块与复审段不自洽。
 - **人工复核不是必经环节**: 没有人工署名时, 判据全绿即可进 `Ready`; 反过来, 有 `blocking:false` 失败项时, 必须在**制品复审段**点名该判据 id 才能进 `Ready`。
@@ -106,7 +107,8 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 把状态标成 `Ready` 却没跑判据 | 先 `ssdctl criteria` 看 `passed`; 不通过就 `ssdctl queue` 列清单, 由人在复审段点名该判据 id |
 | 伪造 `Reviewed-by:` / SHA / 行号 / handle | 拿不准就不写; 无法核对时明确标注「未核对」 |
 | 改 `schema/**` 下的模板 | 模板是契约, 只读; 发现模板与实现不一致时报告, 不自行修改 |
-| 静默覆盖冲突 (两份素材对同一功能描述不一致) | 两份都保留, 登记冲突并报告人工裁决 |
+| 静默覆盖冲突 (两条输入对同一功能描述不一致) | 两条都保留, 登记冲突并报告人工裁决 |
+| 在 `prd/{date}/` 下放原始摘录、纪要或草稿 | 原始输入只追加到 `transaction/`，`prd/{date}/` 只写合规的 `{topic}.md` |
 | 留下模板占位符 (`{TOPIC}` / `{YYYY-MM-DD}` / `TBD`) | 填真实值; 确实无法确定时**删掉整行**而不是留占位符 |
 
 ## Execution Steps
@@ -115,7 +117,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 读取 3 个关键文件：
 
-1. **原始素材**：`prd/{YYYY-MM-DD}/*.md`
+1. **外部输入**：先用 `bash scripts/ssdctl.sh transaction scan --json` 找到相关 `in` 记录，再读其正文与 `refs`
 2. **Schema 模板**：`schema/prd.md`
 3. **项目上下文**：`AGENTS.md` §1（如有）
 
@@ -124,7 +126,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 ### 2. Extracting Phase
 
 按"Core Concept → 提炼映射"逐字段提炼，每字段附：
-- 数据来源（哪个原始文件段落）
+- 数据来源（哪条 transaction 记录、哪个段落）
 - 提炼理由（为什么这样写）
 
 ### 3. Writing Phase
@@ -143,7 +145,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
   - `> **评审结论**: 通过 / 有条件通过 / 需返工`
   - `> **评审方式**: 自动判据`（agent 自评时只写 `自动判据`; 人工介入由人自己改写为 `人工介入`）
 - `**复审日期**: YYYY-MM-DD` 行写真实日期
-- **不修改** Layer 0 原始文件
+- **不修改** `transaction/` 历史记录（记录只追加，不改写）
 
 ### 4. Validating Phase
 
@@ -187,23 +189,23 @@ bash scripts/ssdctl.sh advance prd/{YYYY-MM-DD}/{topic}.md --to Ready --actor ag
 | 写模糊 Goal（"支持 XX"、"完成 XX"）| 写可观察 Goal（"输入手机号后，2s 内返回会员信息"） |
 | 只写正常场景 | 必须 ≥1 异常场景（`But` 子句） |
 | 省略 Out of Scope | ≥2 项明确不做 |
-| 修改 Layer 0 原始文件 | 只读，不动 |
+| 修改已有 transaction 记录 | 只读；新增输入由 `transaction append --direction in` 独占创建 |
 | 添加 schema 之外的章节 | 严格按 schema 5 段 |
 | 复审日期写 `{YYYY-MM-DD}` 占位符 | 写真实日期 |
 | 用旧字段名 `来源 Prd` | 用现行字段名 `来源 Raw` |
 
 ## Troubleshooting
 
-### Q1：原始素材目录不存在
+### Q1：找不到可用的外部输入
 
-**症状**：`ssdctl criteria` 报 `prd/2026-07-03/ not found`
+**症状**：`ssdctl transaction scan --json` 没有目标任务对应的 `in` 记录
 
 **排查**：
 ```bash
-ls prd/ | grep "2026-07-03"
+bash scripts/ssdctl.sh transaction scan --json
 ```
 
-**处理**：先创建 `prd/2026-07-03/` 目录并放入原始素材文件。
+**处理**：用 `bash scripts/ssdctl.sh transaction append <YYYY-MM-DD-name> --direction in --kind request` 追加输入；不要手写记录，也不要在 `prd/` 下保存原始输入。
 
 ### Q2：判据报"仍含模板占位符"
 
@@ -251,8 +253,8 @@ grep -nE '^\*\*覆盖\*\*: ' prd/2026-07-03/{topic}.md
 - **PRD 状态字段**必填, 枚举只有 `Draft` / `Ready` / `Implemented` / `Deprecated` 四值之一（`schema/prd.md` 统一术语）
 - **判据全绿即推进**: `ssdctl criteria` 返回 `passed=true` 就可以 `advance --to Ready`; 人工复核是可选兜底, 不是必经环节
 - **Goal 项必须可观察**：避免"系统正常"、"响应快速"等模糊措辞
-- **Scenarios 至少 1 个异常**：从原始素材的"异常处理"段提取，写在 `But` 子句
-- **Out of Scope 至少 2 项**：从原始素材的"框架阶段" / "后续迭代"段提取
+- **Scenarios 至少 1 个异常**：从外部输入的"异常处理"段提取，写在 `But` 子句
+- **Out of Scope 至少 2 项**：从外部输入的"框架阶段" / "后续迭代"段提取
 - **每个 `AC-n` 至少被一个 `S-n` 的 `**覆盖**:` 行覆盖**; 每个 `S-n` 至少覆盖一个 `AC-n`
 - **topic 命名用小写连字符**：`checkout-flow` ✓，`order_flow` ✗，`orderFlow` ✗
 - **跨文件引用 PRD 用相对路径**：`../../prd/{date}/{topic}.md`
@@ -263,9 +265,9 @@ grep -nE '^\*\*覆盖\*\*: ' prd/2026-07-03/{topic}.md
 ### Simple
 
 ```
-User: 把 2026-07-03 的原始素材加工成 PRD
+User: 把 2026-07-03 登录需求加工成 PRD
 Agent: phase: reading
-Agent: 📂 读取 prd/2026-07-03/login-raw.md（1 个原始文件）
+Agent: 📂 transaction scan 找到 login 事务的 `in` 记录并读取正文
 Agent: 📋 读取 schema/prd.md + schema/criteria.json
 Agent: 🔧 读取 AGENTS.md §1（关联 client + server）
 Agent: phase: extracting
@@ -285,8 +287,8 @@ Agent: ✅ 已推进到 Ready（人工接入可选: ssdctl queue → 人在复�
 ### Complex (1:N 拆分)
 
 ```
-User: 把 2026-07-03 的原始素材加工成 PRD
-Agent: 原始素材包含 3 个独立功能：登录、注册、找回密码
+User: 把 2026-07-03 的账号需求加工成 PRD
+Agent: 外部输入包含 3 个独立功能：登录、注册、找回密码
 Agent: 建议拆分：login.md / register.md / password-reset.md
 Agent: 产出 3 个 PRD，每个走完整流程
 ```

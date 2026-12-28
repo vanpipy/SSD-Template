@@ -67,9 +67,11 @@ KEY_ENTRIES = (
 #: 判据集物理隔离在 `schema/change-criteria.json`, 不进层判据集)。
 #: 26 → 27:Round 5 变更单 C-19 新增第 8 条仓级门禁 `scripts/check-checklists.py`
 #: (顶层 10 → 11;契约 §7 变更单 C-19:四份权威清单与 `schema/criteria.json` 的一致性检查)。
-#: 27 → 28:Round 5 变更单 C-15 新增清单人工行模块 `scripts/lib/checklists.py`
-#: (库 11 → 12;契约 §6.14 落地顺序 ⑧:权威清单人工行的作用域派生与未签差集指名)。
-TOOL_COUNT_CAP = 28
+#: Task 改造删除旧任务表、brief、账本、Change 判据与人工行解析五个库模块，合并为
+#: `scripts/lib/taskboard.py`，并新增门禁 `scripts/check-tasks.py`；Transaction
+#: 改造以门禁与统计再生器取代 `scripts/sync-prd.py`，并新增事务库。
+#: 顶层 13、库 9、验收 5，共 27。
+TOOL_COUNT_CAP = 27
 
 
 def read_text(path: Path) -> str:
@@ -213,7 +215,7 @@ class ScriptsIndexTest(unittest.TestCase):
             "工具数超过上限(提高上限必须在需求集里登记理由):\n  " + "\n  ".join(tools),
         )
         self.assertEqual(
-            {"scripts/": 11, "scripts/lib/": 12, "scripts/acceptance/": 5},
+            {"scripts/": 13, "scripts/lib/": 9, "scripts/acceptance/": 5},
             breakdown,
             "工具数分层基线变了 —— 请同步需求集里的基线数字",
         )
@@ -223,7 +225,7 @@ class ScriptsIndexTest(unittest.TestCase):
         """被端口的六条门禁不得再以 `.sh` 出现在门禁清单里,原件也不得留在仓内。
 
         Phase B 把「命名 / 字段 / 追溯」三条门禁从 bash 端口为 Python,
-        Phase C 把「实现基线 / PRD 台账 / 用例索引」三条也端口为 Python:
+        Phase C 把「实现基线 / 用例索引」也端口为 Python:
         同一条规则只留一份实现 —— 旧的 `.sh` 原件与新的 `.py` 并存
         就是**两份实现**,谁生效取决于谁先跑,正是 Phase A 要消灭的东西。
         """
@@ -232,7 +234,6 @@ class ScriptsIndexTest(unittest.TestCase):
             "check-md-schema",
             "check-traceability",
             "check-repo-baseline",
-            "sync-prd",
             "sync-test-index",
         )
         offenders = [

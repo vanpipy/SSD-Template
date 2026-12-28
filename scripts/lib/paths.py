@@ -36,11 +36,7 @@ def split_write_set(raw: str) -> tuple[str, ...]:
     「文件路径」一格里可能写多个路径(`a.py, b.py`);切分口径:
     按 `[,，、;；]` 切分 → 去首尾空白 → 去空项 → **保序去重**。
 
-    实现放在本模块(叶子模块,只依赖标准库),因为:
-    - `lib.tasks` 按接口冻结 §3.6 暴露 `split_write_set`(委派到这里);
-    - `lib.brief` 也必须用同一份切分口径,而它**不得 import `lib.tasks`**
-      (接口冻结 §6 的依赖方向:brief 在 A 侧、tasks 在 B 侧),见
-      `scripts/tests/test_task_brief.py::BriefDependencyDirectionTest`。
+    实现放在本模块(叶子模块,只依赖标准库),供任务定义的写集解析复用。
     """
     text = (raw or "").strip()
     if not text:

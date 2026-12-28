@@ -883,7 +883,7 @@ def run_single_target(target):
         if rel.startswith('tech_design/'):
             check_td_dir(target, rel)
             CHECKED += 1
-        elif rel in ('prd', 'tech_design', 'plan', 'test_cases', 'material'):
+        elif rel in ('prd', 'tech_design', 'plan', 'test_cases'):
             _err_out('%s: 层根目录不能作为单文件校验目标: %s\n' % (SCRIPT_PATH, rel))
             return 2
         else:

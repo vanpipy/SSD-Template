@@ -48,10 +48,11 @@
 | GATE-PRD-11 | 脚本项 | `scripts/check-naming.py` — 校验仓内目录与文件的命名规范 | 机器 |
 | GATE-PRD-12 | 脚本项 | `scripts/check-traceability.py` — 校验 PRD 场景与下游 TD / Plan 的双向追溯覆盖 | 机器 |
 | GATE-PRD-13 | 脚本项 | `scripts/check-doc-links.py` — 校验文档内的链接指向仓内真实存在的目标 | 机器 |
-| GATE-PRD-14 | 脚本项 | `scripts/sync-prd.py --check` — PRD 台账同步无待办行（可选层启用时） | 机器 |
+| GATE-PRD-14 | 脚本项 | `scripts/check-transactions.py` — 校验 transaction/ 记录、引用与派生五态 | 机器 |
 
 ## 变更记录 (Change Log)
 
 | 日期 | 变更 |
 |------|------|
 | 2026-11-28 | 初始落地：判据项 21 条 / 模板门禁项 9 条 / 脚本项 5 条 |
+| 2026-12-21 | 脚本项改挂 check-transactions.py；删除 PRD 台账 |

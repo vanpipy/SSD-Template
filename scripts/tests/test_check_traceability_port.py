@@ -81,10 +81,10 @@ NEEDS_ORIGINAL = ("bash 原件已删除(R-4 集成阶段)或 bash 解释器不�
 # 变异自证锚点：每个元组 = (锚点串, 改坏后的串, 目标用例名, 说明)
 MUTATIONS = [
     (
-        "LEDGER_ID_RE = r'^(PRD|TECH|TEST|PLAN)-[0-9]{8}-[0-9]{2}$'",
-        "LEDGER_ID_RE = r'^(PRD|TECH|TEST|PLAN)-[0-9]{4}-[0-9]{2}$'",
-        "t6-ledger-bad-id",
-        "台账 ID 格式放宽 → 非法 ID 不再报错",
+        "if not node.startswith('prd/') or not node.endswith('.md'):",
+        "if False:",
+        "t7-node-unregistered",
+        "关系边节点必须是真实 PRD 路径的判定失效 → 旧式台账标识被静默接受",
     ),
     (
         "REL_TYPE_RE = r'^(supersede|inherit|depend|shared|conflict|relate|split-from|merge-into)$'",
@@ -376,7 +376,7 @@ class CheckTraceabilityPortTest(unittest.TestCase):
             "变异后用例 %s 的输出没有变化 —— 该反例不会红" % case_name,
         )
 
-    def test_mutation_relaxes_ledger_id_rule(self):
+    def test_mutation_accepts_non_path_edge_node(self):
         anchor, replacement, case_name, _ = MUTATIONS[0]
         self._assert_mutation_flips_case(anchor, replacement, case_name)
 

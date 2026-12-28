@@ -11,16 +11,20 @@
     python scripts/ssdctl.py queue <artifact> [--json]
     python scripts/ssdctl.py verify <artifact>
 
-    python scripts/ssdctl.py task scan [--plan <path>] [--json]
-    python scripts/ssdctl.py task list [--plan <path>] [--json]
-    python scripts/ssdctl.py task dispatch-plan <plan> [--max-concurrency N] [--json]
-    python scripts/ssdctl.py task brief <plan> <task_id> [--attempt N] [--json]
-    python scripts/ssdctl.py task advance <plan> <task_id> --to <Todo|Doing|Done|Blocked|Dropped>
-                                     [--actor agent:<id>|human:<name>] [--evidence <ref>]
-                                     [--attempt N] [--session <id>] [--dry-run]
-    python scripts/ssdctl.py task verify --plan <path> [--timeout <秒>] [--json]
-    python scripts/ssdctl.py task reconcile [--plan <path>] [--timeout <秒>] [--reclaim]
-                                     [--actor agent:<id>|human:<name>] [--dry-run] [--json]
+    python scripts/ssdctl.py task scan|list [--json]
+    python scripts/ssdctl.py task brief <task-ref> [--json]
+    python scripts/ssdctl.py task claim <task-ref> --actor agent:<id>
+    python scripts/ssdctl.py task submit <task-ref> --actor <actor> --evidence <ref>
+    python scripts/ssdctl.py task accept|reject <task-ref> --actor <actor> --evidence/--reason <text>
+    python scripts/ssdctl.py task abandon|drop|block <task-ref> --actor <actor> --reason <text>
+    python scripts/ssdctl.py task unblock <task-ref> --actor <actor> --evidence <text>
+    python scripts/ssdctl.py task verify [--json]
+
+    python scripts/ssdctl.py transaction scan [--json]
+    python scripts/ssdctl.py transaction append <transaction-id> --direction <in|out>
+                                     --kind <type> [--reply-to <record-id>] [--refs a,b]
+                                     [--tasks a,b] [--outcome <outcome>] [--text <body>]
+                                     [--at <ISO-8601>]
 
 F9(单载体):仓内**没有控制平面**。状态与评审的唯一权威载体 = 制品本身;
 人与 agent 跑的是**同一条** `advance` —— 差异只在署名来源:
@@ -81,68 +85,83 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="校验状态块/复审块是否自洽")
     verify.add_argument("artifact", help="制品路径(仓库相对)")
 
-    task = sub.add_parser("task", help="任务派发(Change 级;契约 §6.8 —— 任务状态机与层状态机是两个轴,不混用)")
+    task = sub.add_parser("task", help="任务记录、尝试事件与派生派工视图（task/，非规格状态轴）")
     task_sub = task.add_subparsers(dest="task_command", required=True, metavar="<task-command>")
 
-    # `task` 的 6 个子命令用字典驱动声明:顶层子命令表仍然只有 7 项
-    # (scan / criteria / gate / advance / queue / verify / task),与 scripts/ssdctl.sh
-    # 的用法块一一对应 —— scripts/tests/test_scripts_hygiene.py 按 `add_parser("名字")`
-    # 字面量抽取**顶层**子命令表,`task` 下的子命令不另立顶层条目。
     task_parsers = {
         name: task_sub.add_parser(name, help=help_text)
         for name, help_text in (
-            ("scan", "列出任务表(写集/组/依赖/状态/可派发/理由)"),
-            ("list", "按行列出任务(写集 / 状态)"),
-            ("dispatch-plan", "生成本轮派发单(纯派生,不落盘)"),
-            ("brief", "渲染单个任务的下发简报"),
-            ("advance", "推进任务状态(状态格的唯一写入口)"),
-            ("verify", "检出超出声明写集的改动"),
-            ("reconcile", "列出停滞的 Doing 任务(默认只列;--reclaim 才回收)"),
+            ("scan", "列出任务定义派生的状态、可派发性与原因（只读）"),
+            ("list", "同 scan，按行列出任务"),
+            ("brief", "渲染单个任务的简报"),
+            ("claim", "领取任务：产生新的 Running 尝试"),
+            ("submit", "提交当前 Running 尝试的证据（转为 Submitted）"),
+            ("accept", "验收 Submitted 尝试，任务转为 Done"),
+            ("reject", "退回 Submitted 尝试，任务保持 Open 可重试"),
+            ("abandon", "放弃当前 Running 尝试，任务保持 Open"),
+            ("drop", "丢弃 Open 任务（Dropped），同时取消未结束尝试"),
+            ("block", "为 Open 任务登记阻塞（独立于任务生命周期）"),
+            ("unblock", "解除任务的阻塞"),
+            ("verify", "校验任务定义、事件账本与停滞提醒"),
         )
     }
 
     task_scan = task_parsers["scan"]
-    task_scan.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
     task_scan.add_argument("--json", action="store_true", help="输出 JSON")
 
     task_list = task_parsers["list"]
-    task_list.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
     task_list.add_argument("--json", action="store_true", help="输出 JSON")
 
-    task_dispatch = task_parsers["dispatch-plan"]
-    task_dispatch.add_argument("plan", help="Plan 制品路径(仓库相对)")
-    task_dispatch.add_argument("--max-concurrency", type=int, default=None, help="本轮最多取几个任务")
-    task_dispatch.add_argument("--json", action="store_true", help="输出 JSON")
-
     task_brief = task_parsers["brief"]
-    task_brief.add_argument("plan", help="Plan 制品路径(仓库相对)")
-    task_brief.add_argument("task_id", help="任务 id")
-    task_brief.add_argument("--attempt", type=int, default=None, help="attempt 序号(缺省=下一个)")
+    task_brief.add_argument("task_ref", help="任务引用 task/{transaction-id}/T-{名称}.md")
     task_brief.add_argument("--json", action="store_true", help="输出 JSON")
 
-    task_advance = task_parsers["advance"]
-    task_advance.add_argument("plan", help="Plan 制品路径(仓库相对)")
-    task_advance.add_argument("task_id", help="任务 id")
-    task_advance.add_argument("--to", required=True, help="目标状态:Todo/Doing/Done/Blocked/Dropped")
-    task_advance.add_argument("--actor", default=None, help="操作者(agent:<id> 或 human:<name>)")
-    task_advance.add_argument("--evidence", default=None, help="证据引用(--to Done 必填)")
-    task_advance.add_argument("--attempt", type=int, default=None, help="attempt 序号")
-    task_advance.add_argument("--session", default=None, help="会话 id(记进 attempt 账本)")
-    task_advance.add_argument("--dry-run", action="store_true", help="只校验并打印计划,不写任何文件")
+    event_help = {
+        "claim": "领取任务，产生新的 Running 尝试",
+        "submit": "提交当前尝试的产出证据",
+        "accept": "验收当前已提交尝试",
+        "reject": "退回当前已提交尝试",
+        "abandon": "放弃当前 Running 尝试",
+        "drop": "丢弃 Open 任务",
+        "block": "登记阻塞",
+        "unblock": "解除阻塞",
+    }
+    for event_name, help_text in event_help.items():
+        parser_for_event = task_parsers[event_name]
+        parser_for_event.set_defaults(task_event=event_name)
+        parser_for_event.add_argument("task_ref", help="任务引用 task/{transaction-id}/T-{名称}.md")
+        parser_for_event.add_argument("--actor", required=True, help="操作者 agent:<id> 或 human:<name>")
+        if event_name in ("submit", "accept", "unblock"):
+            parser_for_event.add_argument("--evidence", required=True, help="证据引用或说明")
+        if event_name in ("reject", "abandon", "drop", "block"):
+            parser_for_event.add_argument("--reason", required=True, help="原因")
+        parser_for_event.add_argument("--at", default=None, help="事件时间(带时区 ISO-8601)；省略取当前时间")
 
     task_verify = task_parsers["verify"]
-    task_verify.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
-    task_verify.add_argument("--timeout", type=int, default=None, help="停滞阈值(秒);缺省 86400,可用环境变量 SSD_TASK_STALL_TIMEOUT_SECONDS 覆盖")
     task_verify.add_argument("--json", action="store_true", help="输出 JSON")
 
-    task_reconcile = task_parsers["reconcile"]
-    task_reconcile.add_argument("--plan", default=None, help="Plan 制品路径(仓库相对);缺省取仓内唯一的 Plan")
-    task_reconcile.add_argument("--timeout", type=int, default=None, help="停滞阈值(秒);缺省 86400,可用环境变量 SSD_TASK_STALL_TIMEOUT_SECONDS 覆盖")
-    task_reconcile.add_argument("--reclaim", action="store_true", help="把停滞任务推进到 Blocked(走 task advance 同一条写路径)")
-    task_reconcile.add_argument("--actor", default=None, help="操作者(agent:<id> 或 human:<name>)")
-    task_reconcile.add_argument("--session", default=None, help="会话 id(记进 attempt 账本)")
-    task_reconcile.add_argument("--dry-run", action="store_true", help="只列不写")
-    task_reconcile.add_argument("--json", action="store_true", help="输出 JSON")
+    transaction = sub.add_parser("transaction", help="追加事务输入/输出记录并查看派生状态(非规格层)")
+    tx_sub = transaction.add_subparsers(dest="transaction_command", required=True, metavar="<transaction-command>")
+    tx_commands = (
+        ("scan", "列出 transaction 的派生状态与关联任务(不落盘)"),
+        ("append", "追加一条事务记录(只创建新文件，绝不改写旧记录)"),
+    )
+    tx_parsers = {}
+    for name, help_text in tx_commands:
+        tx_parsers[name] = tx_sub.add_parser(name, help=help_text)
+    tx_scan = tx_parsers["scan"]
+    tx_scan.add_argument("--json", action="store_true", help="输出 JSON")
+
+    tx_append = tx_parsers["append"]
+    tx_append.add_argument("transaction_id", help="事务标识 {YYYY-MM-DD}-{name}")
+    tx_append.add_argument("--direction", required=True, help="in=外部输入，out=系统输出")
+    tx_append.add_argument("--kind", required=True, help="in: request/feedback/withdraw；out: reply/need-info/dispatch/continue/close")
+    tx_append.add_argument("--reply-to", default=None, help="所回复记录的 id(文件名去掉 .md)")
+    tx_append.add_argument("--refs", default=None, help="引用制品路径，逗号分隔")
+    tx_append.add_argument("--tasks", default=None, help="派发/继续的任务引用 task/{transaction-id}/T-{名称}.md，逗号分隔")
+    tx_append.add_argument("--outcome", default=None, help="out/close 的结果")
+    tx_append.add_argument("--text", default=None, help="记录正文；省略时从标准输入读取")
+    tx_append.add_argument("--at", default=None, help="记录时间(带时区 ISO-8601)；省略取当前时间")
 
     return parser
 
@@ -174,12 +193,22 @@ def main(argv: list[str] | None = None) -> int:
         handler = {
             "scan": commands.cmd_task_scan,
             "list": commands.cmd_task_list,
-            "dispatch-plan": commands.cmd_task_dispatch_plan,
             "brief": commands.cmd_task_brief,
-            "advance": commands.cmd_task_advance,
             "verify": commands.cmd_task_verify,
-            "reconcile": commands.cmd_task_reconcile,
+            "claim": commands.cmd_task_event,
+            "submit": commands.cmd_task_event,
+            "accept": commands.cmd_task_event,
+            "reject": commands.cmd_task_event,
+            "abandon": commands.cmd_task_event,
+            "drop": commands.cmd_task_event,
+            "block": commands.cmd_task_event,
+            "unblock": commands.cmd_task_event,
         }[args.task_command]
+    elif args.command == "transaction":
+        handler = {
+            "scan": commands.cmd_transaction_scan,
+            "append": commands.cmd_transaction_append,
+        }[args.transaction_command]
     else:
         handler = {
             "scan": commands.cmd_scan,

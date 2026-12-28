@@ -43,9 +43,9 @@ test_cases/
 | 状态 | 含义 | 触发 |
 |------|------|------|
 | **Draft** | 初稿,内容可能不全 | `/to-test-cases` Step 5 完成 |
-| **Ready** | 内容完整,评审通过 | Draft + `{topic}-key-points.md` 伴生就位 |
-| **Implemented** | 已实际执行过 | 冒烟/全量通过 + 人工回写(由 `/sync-status test-done` 编排) |
-| **Deprecated** | 已废弃,不再维护 | 上游 PRD/TD Deprecated 级联(由 `/sync-status deprecate` 编排) |
+| **Ready** | 内容完整,判据全绿 | `{topic}-key-points.md` 伴生就位,由 `ssdctl advance` 写入 |
+| **Implemented** | 已实际执行过 | 凭外部事实依据(`external:`),由 `ssdctl advance` 写入 |
+| **Deprecated** | 已废弃,不再维护 | 仅凭外部事实;上游 PRD/TD Deprecated 时级联 |
 
 > Test Cases **独立于三件套生命周期**。不与 PRD/TD/Plan 联动,只响应上游 Deprecated / 复审回退级联。
 
@@ -75,7 +75,7 @@ test_cases/
 - **启用本层**:运行 `/to-test-cases <prd-path> <tech-design-dir>` 生成 Draft
 - **维护索引**:用例文档元信息变化后,跑 `"$PY" scripts/sync-test-index.py`
 - **校验门禁**:Ready 前跑 `/validate-spec`(自动启用 Test Case 校验)
-- **生命周期编排**:`/sync-status implement / deprecate / rollback / test-done`
+- **生命周期推进**:`bash scripts/ssdctl.sh scan --json` 看可调度项,再用 `advance` 推进(见 [AGENTS.md](../AGENTS.md) §3.6 与 `sync-status` skill)
 - **Plan 引用**:Plan 元信息「参考 Test Cases」行填入用例路径(check-traceability T11 校验)
 
 ## 快速命令

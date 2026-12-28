@@ -213,7 +213,6 @@ def json_str_array(items):
 TOPIC_RE = r'^[a-z0-9]+(-[a-z0-9]+)*$'
 DATE_RE = r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
 DATETOPIC_RE = r'^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$'
-LEDGER_ID_RE = r'^(PRD|TECH|TEST|PLAN)-[0-9]{8}-[0-9]{2}$'
 REL_TYPE_RE = r'^(supersede|inherit|depend|shared|conflict|relate|split-from|merge-into)$'
 NODE_PATH_RE = r'^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
 
@@ -445,8 +444,6 @@ if HAS_TC_LAYER == 1 and HAS_TD_LAYER == 0 and HAS_PLAN_LAYER == 0:
     warn('存在 Test Cases 但没有上游 Tech Design/Plan — 按契约 M11 跳过上游闭环')
 
 CHECKED = 0
-LEDGER_STATES = ""     # "ID=STATE" 列表
-DEPRECATED_NODES = ""   # 已 Deprecated 的节点标识(台账 ID 或仓内路径)
 EDGE_A = ""
 EDGE_REL = ""
 EDGE_B = ""
@@ -462,82 +459,8 @@ def _trim(s):
     return re.sub(r'^[ \t]+|[ \t]+$', '', s)
 
 
-def _ledger_states_lookup(node):
-    """`grep \"^${node}=\"` 的等价(node 当正则;非法正则按未命中处理)。"""
-    pat = node + '='
-    try:
-        rx = re.compile('^' + pat)
-    except re.error:
-        return None
-    for token in LEDGER_STATES.split(' '):
-        if not token:
-            continue
-        if rx.match(token):
-            return token[len(node) + 1:]
-    return None
-
-
-def process_ledger(lf):
-    """T6 台账 ID 格式与唯一性。"""
-    global CHECKED, LEDGER_STATES, DEPRECATED_NODES
-    body = _section_after_heading(_read_lines(lf), r'^##' + _WS + r'+PRD台账' + _WS + r'*$')
-    if not body:
-        return
-    if not any(line.startswith('|') for line in body):
-        return
-    rows = [line for line in body if line.startswith('|')]
-
-    id_col = 0
-    st_col = 0
-    for row in rows:
-        fs = _fields(row)
-        nf = len(fs)
-        rid = 0
-        rst = 0
-        for idx in range(2, nf):
-            c = _trim(fs[idx - 1])
-            if c == 'ID':
-                rid = idx
-            elif c == '状态':
-                rst = idx
-        if rid:
-            id_col = rid
-            st_col = rst if rst else 7
-            break
-    if not id_col:
-        warn('%s — 台账表未找到 `ID` 列, 跳过 ID 校验' % rel_of(lf))
-        return
-
-    CHECKED += 1
-    seen = " "
-    for row in rows:
-        fs = _fields(row)
-        lid = _trim(fs[id_col - 1]) if id_col - 1 < len(fs) else ''
-        if lid == '' or lid == 'ID':
-            continue
-        if '[' in lid or ']' in lid:
-            continue
-        if re.match(r'^[?:+-]+$', lid):
-            continue
-        if not re.match(LEDGER_ID_RE, lid):
-            err("%s — 台账 ID 格式非法: '%s' (期望 {PRD|TECH|TEST|PLAN}-{YYYYMMDD}-{NN})"
-                % (rel_of(lf), lid))
-            continue
-        if ' ' + lid + ' ' in seen:
-            err('%s — 台账 ID 重复: %s' % (rel_of(lf), lid))
-            continue
-        seen = seen + lid + ' '
-        lst = _trim(fs[st_col - 1]) if st_col - 1 < len(fs) else ''
-        LEDGER_STATES = LEDGER_STATES + ' ' + lid + '=' + lst
-        if lst == 'Deprecated':
-            DEPRECATED_NODES = DEPRECATED_NODES + ' ' + lid
-
-
 def node_state(node):
-    """节点状态解析:台账 ID 优先,其次仓内路径。"""
-    s = _ledger_states_lookup(node)
-    if s:
-        return s
+    """节点状态只从实际存在的仓库相对 PRD 路径读取。"""
     if node.endswith('.md') and _isfile(ROOT + '/' + node):
         return state_of(ROOT + '/' + node)
     return None
@@ -566,13 +489,10 @@ def process_matrix(readme):
         for node in (a, b):
             if node == '':
                 continue
-            if node.endswith('.md'):
-                if re.match(NODE_PATH_RE, node) and not _exists(ROOT + '/' + node):
-                    err('%s — 关系边节点路径不存在: %s' % (rel_of(readme), node))
-            else:
-                if _ledger_states_lookup(node) is None:
-                    warn('%s — 关系边节点标识未在台账登记且不是仓内路径, 无法核对: %s'
-                         % (rel_of(readme), node))
+            if not node.startswith('prd/') or not node.endswith('.md'):
+                err('%s — 关系边节点必须是实际存在的 PRD 路径: %s' % (rel_of(readme), node))
+            elif re.match(NODE_PATH_RE, node) and not _exists(ROOT + '/' + node):
+                err('%s — 关系边节点路径不存在: %s' % (rel_of(readme), node))
         if rel_type == 'supersede':
             st = node_state(b)
             if st:
@@ -833,8 +753,8 @@ def process_testcase(tf):
             refs.extend(mm.group(0).replace('`', '')
                         for mm in re.finditer(r'`[^`]+`', third))
     for r in ' '.join(refs).split():
-        if (r.startswith('prd/') or r.startswith('material/')
-                or r.startswith('tech_design/') or r.startswith('plan/')):
+        if (r.startswith('prd/') or r.startswith('tech_design/')
+                or r.startswith('plan/')):
             if not _exists(ROOT + '/' + r):
                 err('%s — 元信息上游引用不存在: %s' % (rel, r))
 
@@ -845,29 +765,6 @@ def run_all():
     if (HAS_PRD_LAYER == 0 and HAS_TD_LAYER == 0
             and HAS_PLAN_LAYER == 0 and HAS_TC_LAYER == 0):
         err('本仓没有任何规格产物,门禁无从校验')
-    ledger_files = []
-    names = _listdir_names(ROOT + '/material')
-    if names is not None:
-        for dn in names:
-            sub = _listdir_names(ROOT + '/material/' + dn)
-            if sub is None:
-                continue
-            for bn in sub:
-                if bn.endswith('.md'):
-                    ledger_files.append(ROOT + '/material/' + dn + '/' + bn)
-    names = _listdir_names(ROOT + '/prd')
-    if names is not None:
-        for dn in names:
-            sub = _listdir_names(ROOT + '/prd/' + dn)
-            if sub is None:
-                continue
-            for bn in sub:
-                if bn.endswith('.md'):
-                    ledger_files.append(ROOT + '/prd/' + dn + '/' + bn)
-    if _isfile(ROOT + '/PRDS.md'):
-        ledger_files.append(ROOT + '/PRDS.md')
-    for lf in ledger_files:
-        process_ledger(lf)
     for pf in PLAN_FILES:
         process_plan(pf)
     for tdd in TD_DIRS:

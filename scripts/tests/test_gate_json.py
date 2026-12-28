@@ -20,7 +20,7 @@
 「门禁是哪几个、什么顺序、带什么参数、文本分成哪几段、末行怎么下结论」,
 这些全在骨架里;整份文本的逐字节比对在改动当场用仓外 golden 做(见交付报告)。
 
-性能:一次 gate 要跑 8 个门禁脚本(本机约 30 秒),所以这里把 gate 调用
+性能:一次 gate 要跑多个门禁脚本(本机约 30 秒),所以这里把 gate 调用
 做成**模块级缓存** —— 否则 11 个用例会跑 20 多次 gate,单测套件会被拖爆。
 """
 
@@ -34,7 +34,7 @@ import unittest
 from _support import REPO_ROOT, run_cli
 from lib import commands
 
-# 文本模式的门禁行:「✓ scripts/check-naming.py  → exit 0」/「! scripts/sync-prd.py --check → exit 1」
+# 文本模式的门禁行:「✓ scripts/check-naming.py  → exit 0」/「! scripts/check-transactions.py → exit 1」
 GATE_LINE = re.compile(r"^(?P<label>[✓!✗]) (?P<script>\S+) (?P<args>.*?)→ exit (?P<code>-?\d+)$")
 
 TEXT_HEADERS = ("— 仓内门禁 —", "— 判据 —", "— 制品自洽性 —")
@@ -46,7 +46,8 @@ scripts/check-md-schema.py
 scripts/check-traceability.py
 scripts/check-repo-baseline.py
 scripts/check-doc-links.py
-scripts/sync-prd.py --check
+scripts/check-transactions.py
+scripts/check-tasks.py
 scripts/sync-test-index.py --check
 scripts/check-checklists.py
 — 判据 —

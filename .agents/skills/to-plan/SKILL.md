@@ -260,7 +260,7 @@ bash scripts/ssdctl.sh gate
 | `Implemented` | **外部事实** | agent (机器代写) | 拿到真实外部事实后 `advance --to Implemented`; PRD / TD / Plan **三件套必须同时** |
 | `Deprecated` | **外部事实** | agent (机器代写) | 需 `external:` 依据 (不允许 `criteria:`); 上游 Deprecated 之后的机械级联由 agent 执行 |
 
-- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要改结果就在仓内新增素材, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
+- **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要补充输入就通过 `transaction append --direction in` 写入事务记录, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
 - **复审块 4 行**由 agent 起草自评: `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`; **agent 绝不写 `human:` 前缀, 也不代填人名**。
 - **状态块永远由 `ssdctl advance` 写**; skill 与 agent 都不手改状态行, 也不教人手改。
 

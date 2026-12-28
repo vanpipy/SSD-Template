@@ -3,7 +3,7 @@ name: sync-status
 description: >-
   四层文档生命周期编排 (v2.1), 调度依据全部在仓内。agent 按判据自主推进: scan 给出可调度集合与依赖许可, criteria 判定, advance 代写状态块与复审块。
   Use when 需要按仓内调度谓词推进状态 (Draft 到 Ready 由判据驱动, Implemented 需外部事实, Deprecated 需外部事实依据),
-  需要把上游 Deprecated 级联到下游, 或需要把上游重大变更回退给下游重审。人工接入与 agent 同一条流水线: 在仓内新增素材, 或在制品复审段自己写署名, 然后跑同一条 advance。
+  需要把上游 Deprecated 级联到下游, 或需要把上游重大变更回退给下游重审。人工接入与 agent 同一条流水线: 通过 `transaction append --direction in` 追加外部输入, 或在制品复审段自己写署名, 然后跑同一条 advance。
 ---
 
 # sync-status
@@ -11,7 +11,7 @@ description: >-
 四层文档（PRD / Tech Design / Plan / Test Cases）的状态机**操作编排**。状态枚举统一为 `Draft / Ready / Implemented / Deprecated`；本 skill 不新增状态，只编排转换，并在收尾跑校验兜底。
 
 > **调度依据在仓内, 不是外部编排器**: 可调度集合与依赖许可全部由 `bash scripts/ssdctl.sh scan` 从**制品状态块**推导。没有工单系统、没有 tracker、没有外部编排器参与判断。
-> **推进主体是 agent**: 判据全绿即可由 `ssdctl advance` 代写状态块; 人工接入**走同一条流水线**; 在仓内新增素材, 或自己在制品的 `## 复审 (Review)` 段写署名, 然后跑**同一条** `advance`。
+> **推进主体是 agent**: 判据全绿即可由 `ssdctl advance` 代写状态块; 人工接入**走同一条流水线**; 通过 `transaction append --direction in` 追加输入, 或自己在制品的 `## 复审 (Review)` 段写署名, 然后跑**同一条** `advance`。
 
 ## 执行阶段 (内部 phase 标识)
 
@@ -42,7 +42,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 |------|------|------|
 | 目标路径 | 否 | 指定单个制品时只处理它; 省略时按 `scan` 的可调度集合逐个处理 |
 | 目标状态 | 否 | `Ready` / `Implemented` / `Deprecated` / `Draft`; 省略时按判据与外部事实自动判断 |
-| 人工接入 | 否 | 人在制品 `## 复审 (Review)` 段自己写 `评审人` / `评审日期` / `评审结论` / `评审方式`; 或在仓内新增素材; 机器永不覆盖已有复审块 |
+| 人工接入 | 否 | 人在制品 `## 复审 (Review)` 段自己写 `评审人` / `评审日期` / `评审结论` / `评审方式`; 或由人用 `transaction append --direction in` 追加输入; 机器永不覆盖已有复审块 |
 
 示例: 外部 PR merged 后, 把 `plan/2026-07-03-login/login.md` 对应的三件套推进到 `Implemented`。
 
@@ -170,7 +170,7 @@ bash scripts/ssdctl.sh verify <artifact>       # 状态块与复审段自洽
 | → `Implemented` | **外部事实** | agent（机器代写）| 拿到真实外部事实后 `advance --to Implemented`; 不得编造依据 |
 | → `Deprecated` | **外部事实** | agent（机器代写）| 必须带 `external:` 依据; 不得用 `criteria:` |
 
-- **判定权归判据, 写入权归 agent, 人工走同一条流水线**; 这三件事分开: agent 判「能不能进」, 机器代写「写成什么」, 人要改结果就在仓内新增素材, 或自己在制品复审段写署名, 再跑同一条 `advance`。
+- **判定权归判据, 写入权归 agent, 人工走同一条流水线**; 这三件事分开: agent 判「能不能进」, 机器代写「写成什么」, 人要补充输入就用 `transaction append --direction in`, 或自己在制品复审段写署名, 再跑同一条 `advance`。
 - **状态块 4 行永远由 `advance` 写**（`状态` / `状态主体` / `状态时间` / `状态依据`）。skill 与 agent 都**不教人手改状态行**, 也不手改。
 - **复审块 4 行**（`评审人` / `评审日期` / `评审结论` / `评审方式`）由 agent 起草自评: `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`。
 - **agent 绝不写 `human:` 前缀, 也不代填人名**（实施契约 INV-3）。人工复核时由**人自己**填名字, 并把 `评审方式` 改成 `人工介入`。
@@ -229,7 +229,6 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 
 - `.agents/skills/to-test-cases/SKILL.md`：Test Cases 产出（本 skill 编排其生命周期转换）
 - `.agents/skills/validate-spec/SKILL.md`：全量校验与门禁复核
-- `.agents/skills/sync-prd/SKILL.md`：PRD 台账同步（可选层）
 
 ## Cross-References
 
