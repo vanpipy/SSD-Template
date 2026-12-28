@@ -771,6 +771,16 @@ class AdvanceStatusMirrorTests(unittest.TestCase):
     KEY_POINTS_REL = f"test_cases/2026-11-22/{TOPIC}-key-points.md"
     KEY_POINTS = "# spec-demo 要点\n\n## 业务背景\n\n镜像同步。\n\n## 核心测试点\n\n- 状态同步。\n"
     README = "# 镜像测试仓\n\n<!-- prd-stats:begin -->\n<!-- prd-stats:end -->\n"
+    # schema/test_case.md §状态机约定 的规范说明表(按真实用例把 {topic} 落成 spec-demo)。
+    # 普通表头不是元信息镜像。
+    STATUS_MACHINE_TABLE = (
+        "| 状态 | 含义 | 校验约束 |\n"
+        "|------|------|----------|\n"
+        "| **Draft** | 初稿, 内容可能不全 | 无(评审四行可留空) |\n"
+        "| **Ready** | 内容完整, 评审通过 | 必须伴生 `spec-demo-key-points.md`; `## 复审 (Review)` 四行已签署 |\n"
+        "| **Implemented** | 用例已实际执行过 | 必须伴生 `spec-demo-key-points.md`; 需外部事实依据 |\n"
+        "| **Deprecated** | 已废弃, 不再维护 | 无; 上游 `Deprecated` 时**级联**转入 |\n"
+    )
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -791,6 +801,11 @@ class AdvanceStatusMirrorTests(unittest.TestCase):
             errors="replace",
             check=False,
         )
+
+    def _with_status_machine_table(self, tc: str) -> str:
+        anchor = "上游转为 Deprecated 时,本用例文件一并 Deprecated。\n"
+        self.assertIn(anchor, tc)
+        return tc.replace(anchor, anchor + "\n" + self.STATUS_MACHINE_TABLE, 1)
 
     def _assert_canonical_state(self, repo: Path, rel: str, expected: str) -> None:
         """运行时读取器、门禁读取器、统计读取器与两条真实 CLI 都看见同一状态。"""
@@ -842,6 +857,51 @@ class AdvanceStatusMirrorTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "无法同步状态镜像"):
             artifacts.apply_status_mirror("| **主题** | demo |\n", "Ready")
+
+    def test_real_style_test_case_advance_leaves_plain_status_machine_table_untouched(self) -> None:
+        tc_before = self._with_status_machine_table(read_fixture("retire-test-case.md"))
+        tc_before = set_state(tc_before, "Draft", "criteria:TC-SEC-OVERVIEW")
+        draft_row = "| **状态** | Draft | ✓ | 与状态块同步 |"
+        ready_row = "| **状态** | Ready | ✓ | 与状态块同步 |"
+        tc_before = tc_before.replace(
+            "| **状态** | Ready | ✓ | 与状态块同步 |", draft_row, 1
+        )
+        self.assertIn(self.STATUS_MACHINE_TABLE, tc_before)
+
+        mirrored = artifacts.apply_status_mirror(tc_before, "Ready")
+        self.assertEqual(mirrored, tc_before.replace(draft_row, ready_row, 1))
+        self.assertIn(self.STATUS_MACHINE_TABLE, mirrored)
+        self.assertEqual(
+            artifacts.apply_status_mirror(mirrored, "Ready"), mirrored, "重复写入必须幂等"
+        )
+
+        repo = make_repo(
+            self.base,
+            spec_files(
+                **{
+                    TC_REL: tc_before,
+                    self.KEY_POINTS_REL: self.KEY_POINTS,
+                    "README.md": self.README,
+                }
+            ),
+        )
+        result = run_cli(
+            repo, "advance", TC_REL, "--to", "Ready", "--actor", "agent:tc-author"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self._assert_canonical_state(repo, TC_REL, "Ready")
+        tc_after = (repo / TC_REL).read_text(encoding="utf-8")
+        self.assertIn(self.STATUS_MACHINE_TABLE, tc_after, "说明表的表头、分隔行和状态含义行必须原样保留")
+        expected = tc_before.replace(draft_row, ready_row, 1).split("\n")
+        actual = tc_after.split("\n")
+        self.assertEqual(len(actual), len(expected))
+        for before_line, after_line in zip(expected, actual):
+            if before_line != after_line:
+                self.assertTrue(
+                    before_line.startswith("> **状态") and after_line.startswith("> **状态"),
+                    f"除状态块与粗体元信息状态值外不得改行: {before_line!r} -> {after_line!r}",
+                )
 
     def test_direct_test_case_advance_to_ready_syncs_table_for_schema_and_stats(self) -> None:
         tc_before = read_fixture("retire-test-case.md")
@@ -984,6 +1044,91 @@ class AdvanceStatusMirrorTests(unittest.TestCase):
                     sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file()),
                     absent_before,
                 )
+
+    def test_plain_status_machine_header_alone_is_not_a_mirror_and_fails_closed(self) -> None:
+        tc_plain_only = "\n".join(
+            line
+            for line in read_fixture("retire-test-case.md").split("\n")
+            if not line.startswith("| **状态** |")
+        )
+        tc_plain_only = self._with_status_machine_table(tc_plain_only)
+        self.assertIn("| 状态 | 含义 | 校验约束 |", tc_plain_only)
+        self.assertNotIn("| **状态** |", tc_plain_only)
+        with self.assertRaisesRegex(ValueError, "缺少.*无法同步状态镜像"):
+            artifacts.apply_status_mirror(tc_plain_only, "Ready")
+
+        repo = make_repo(
+            self.base,
+            spec_files(
+                **{
+                    TC_REL: tc_plain_only,
+                    self.KEY_POINTS_REL: self.KEY_POINTS,
+                    "README.md": self.README,
+                }
+            ),
+        )
+        before = {
+            path.relative_to(repo).as_posix(): sha256_of(path)
+            for path in repo.rglob("*")
+            if path.is_file()
+        }
+        result = run_cli(
+            repo, "advance", TC_REL, "--to", "Ready", "--actor", "agent:tc-author"
+        )
+
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn(TC_REL, out)
+        self.assertIn("无法同步状态镜像", out)
+        self.assertNotIn("已推进", out)
+        after = {
+            path.relative_to(repo).as_posix(): sha256_of(path)
+            for path in repo.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(after, before, "失败必须零写入,也不得新增或删除文件")
+
+    def test_duplicate_bold_status_mirrors_fail_closed_with_zero_writes(self) -> None:
+        tc_single = set_state(
+            read_fixture("retire-test-case.md"), "Draft", "criteria:TC-SEC-OVERVIEW"
+        ).replace("| **状态** | Ready | ✓ | 与状态块同步 |", "| **状态** | Draft | ✓ | 与状态块同步 |", 1)
+        draft_row = "| **状态** | Draft | ✓ | 与状态块同步 |"
+        tc_duplicate = tc_single.replace(draft_row, draft_row + "\n" + draft_row, 1)
+        self.assertEqual(tc_duplicate.count(draft_row), 2)
+        with self.assertRaisesRegex(ValueError, "出现 2 行.*无法同步状态镜像"):
+            artifacts.apply_status_mirror(tc_duplicate, "Ready")
+
+        repo = make_repo(
+            self.base,
+            spec_files(
+                **{
+                    TC_REL: tc_duplicate,
+                    self.KEY_POINTS_REL: self.KEY_POINTS,
+                    "README.md": self.README,
+                }
+            ),
+        )
+        before = {
+            path.relative_to(repo).as_posix(): sha256_of(path)
+            for path in repo.rglob("*")
+            if path.is_file()
+        }
+        result = run_cli(
+            repo, "advance", TC_REL, "--to", "Ready", "--actor", "agent:tc-author"
+        )
+
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, out)
+        self.assertIn(TC_REL, out)
+        self.assertIn("出现 2 行", out)
+        self.assertIn("无法同步状态镜像", out)
+        self.assertNotIn("已推进", out)
+        after = {
+            path.relative_to(repo).as_posix(): sha256_of(path)
+            for path in repo.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(after, before, "失败必须零写入,也不得新增或删除文件")
 
 
 class RetiredPlanActivePathGuardTests(unittest.TestCase):
