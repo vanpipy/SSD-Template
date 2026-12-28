@@ -25,6 +25,8 @@ import shutil
 import subprocess
 import sys
 import hashlib
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -35,6 +37,7 @@ from .artifacts import (
     LAYERS as ARTIFACT_LAYERS,
     REVIEW_HEADING_KEY,
     Artifact,
+    RetiredPlanContentError,
     apply_review_block,
     apply_status_block,
     discover_artifacts,
@@ -46,6 +49,7 @@ from .artifacts import (
     read_quote_fields,
     render_review_block,
     render_status_block,
+    retired_plan_marker,
     section_span,
     split_lines,
 )
@@ -122,11 +126,12 @@ def _infer_layer(rel: str, text: str) -> str:
     """
     if "plan" in PurePosixPath(rel).parts:
         raise UsageError(f"Plan 层已退役,不再作为规格制品: {rel}")
+    # 现行层目录下的文件也必须先过内容闸门:路径前缀不能替旧 Plan 文档洗白。
+    if retired_plan_marker(text) is not None:
+        raise UsageError(f"Plan 层已退役,带 Plan 段落的文档不再作为规格制品: {rel}")
     head = rel.split("/")[0]
     if head in _LAYER_BY_DIR:
         return _LAYER_BY_DIR[head]
-    if "## 变更清单" in text or "## 跨文件引用对账" in text:
-        raise UsageError(f"Plan 层已退役,带 Plan 段落的文档不再作为规格制品: {rel}")
     if "## 门禁清单" in text or "## 关键决策" in text:
         return "td"
     if "| **状态** |" in text:
@@ -134,6 +139,14 @@ def _infer_layer(rel: str, text: str) -> str:
     if "## 场景 (Scenarios)" in text or "## 目标 (Goal)" in text:
         return "prd"
     raise UsageError(f"无法识别制品类型(仅支持 PRD / Tech Design / Test Case): {rel}")
+
+
+def _discover_artifacts(root: Path) -> list[Artifact]:
+    """发现现行制品;旧 Plan 正文即使藏在现行层路径下也按用法错误拒绝。"""
+    try:
+        return discover_artifacts(root)
+    except RetiredPlanContentError as exc:
+        raise UsageError(str(exc)) from exc
 
 
 def _resolve_artifact(root: Path, raw: str) -> Artifact:
@@ -150,11 +163,11 @@ def _resolve_artifact(root: Path, raw: str) -> Artifact:
         if not candidate.exists():
             continue
         rel = relative_to_root(candidate, root)
-        for artifact in discover_artifacts(root):
+        for artifact in _discover_artifacts(root):
             if artifact.rel == rel:
                 return artifact
         # 允许直接指定 Tech Design 目录下的 README.md
-        for artifact in discover_artifacts(root):
+        for artifact in _discover_artifacts(root):
             if artifact.entry.resolve() == candidate.resolve():
                 return artifact
     for candidate in candidates:
@@ -176,7 +189,7 @@ def _artifact_document(root: Path, artifact: Artifact) -> Document:
 def _repo_documents(root: Path) -> list[RepoDocument]:
     """全仓制品按层/主题收集 —— 跨层(scope=repo)判据的求值上下文。"""
     docs: list[RepoDocument] = []
-    for artifact in discover_artifacts(root):
+    for artifact in _discover_artifacts(root):
         docs.append(RepoDocument(artifact.layer, artifact.topic, _artifact_document(root, artifact)))
     return docs
 
@@ -259,7 +272,7 @@ def build_state(root: Path, layer_filter: str | None = None) -> tuple[dict, list
     F9:派生视图**只打印**,不再落盘 —— 留痕 = 制品 + git 历史。
     JSON 形状(`generated_at` + `artifacts[]`)保持不变,编排层依赖它。
     """
-    artifacts = discover_artifacts(root)
+    artifacts = _discover_artifacts(root)
     if layer_filter:
         artifacts = [item for item in artifacts if item.layer == layer_filter]
     dispatches = [evaluate_dispatch(root, item, artifacts) for item in artifacts]
@@ -282,7 +295,7 @@ def _consistency_problems(root: Path) -> list[str]:
     (旧模型只靠 `WORKFLOW.md` 的文字义务,没有任何机器判据)。
     """
     problems: list[str] = []
-    artifacts = discover_artifacts(root)
+    artifacts = _discover_artifacts(root)
 
     # (a) 上游闸门
     for artifact in artifacts:
@@ -688,7 +701,7 @@ def _collect_gate_report(root: Path) -> tuple[dict, list[str], list[str]]:
         fatal = [f"✗ {exc}", "✗ 判据文件缺失或非法 —— 门禁 fail-closed(不放行)"]
         return _gate_payload(gates, [], [], failures + 1, True), lines, fatal
 
-    artifacts = discover_artifacts(root)
+    artifacts = _discover_artifacts(root)
     repo_docs = _repo_documents(root)
     try:
         for artifact in artifacts:
@@ -843,6 +856,71 @@ def _spec_siblings(artifacts: list[Artifact], target: Artifact) -> list[Artifact
     return sorted(siblings, key=lambda art: (order[art.layer], art.rel))
 
 
+def _downstream_artifacts(
+    root: Path, target: Artifact, artifacts: list[Artifact]
+) -> list[Artifact]:
+    """按现有上游解析结果求目标制品的传递下游(新→旧的反向边)。
+
+    上游关系只认 `dispatch.resolve_upstream` 的结果(显式链接优先、再按约定)。
+    返回顺序为从目标出发的 BFS 发现顺序,每个制品只出现一次;目标自身不在结果中。
+    """
+    downstream: dict[str, list[Artifact]] = {}
+    for candidate in artifacts:
+        for upstream in resolve_upstream(root, candidate, artifacts):
+            if upstream.artifact is None:
+                continue
+            downstream.setdefault(upstream.artifact.rel, []).append(candidate)
+
+    ordered: list[Artifact] = []
+    seen = {target.rel}
+    queue: deque[Artifact] = deque([target])
+    while queue:
+        current = queue.popleft()
+        for child in downstream.get(current.rel, []):
+            if child.rel in seen:
+                continue
+            seen.add(child.rel)
+            ordered.append(child)
+            queue.append(child)
+    return ordered
+
+
+@dataclass(frozen=True)
+class _AdvanceMark:
+    """一次推进中所有被写制品共用的状态块与机器复审块取值。"""
+
+    state: str
+    subject: str
+    timestamp: str
+    reviewer: str
+    review_date: str
+    conclusion: str
+    method: str
+
+
+def _render_advance_text(
+    artifact: Artifact, original: str, basis: list[str], mark: _AdvanceMark
+) -> tuple[str, str]:
+    """渲染单个制品的推进结果;已签名的复审块原样保留,空复审块由机器填写。"""
+    text = apply_status_block(
+        original,
+        render_status_block(mark.state, mark.subject, mark.timestamp, ",".join(basis)),
+    )
+    if parse_review(text, artifact.rel).reviewer:
+        return text, "原样保留(复审块已有署名,机器不覆盖)"
+    text = apply_review_block(
+        text,
+        render_review_block(
+            mark.reviewer, mark.review_date, mark.conclusion, mark.method
+        ),
+    )
+    note = (
+        f"机器写入 评审人={mark.reviewer} 日期={mark.review_date} "
+        f"结论={mark.conclusion} 方式={mark.method}"
+    )
+    return text, note
+
+
 # --------------------------------------------------------------- 写入安全(S1 / S4)
 #
 # 「半写」防护的加强(Round 15):
@@ -907,6 +985,20 @@ def cmd_advance(root: Path, args) -> int:
             ("判据集 schema/criteria.json", criteria_path(root)),
         ]
     )
+
+    # Deprecated 的级联范围由现有制品的状态与上游链接共同决定。先发现并把
+    # 所有现行制品入口纳入快照,再开始任何求值/图解析:校验期间下游被改,
+    # 写盘前的漂移检查必须能看见,并且仍是零写入。
+    artifacts: list[Artifact] | None = None
+    if target_state == "Deprecated":
+        artifacts = _discover_artifacts(root)
+        for item in artifacts:
+            if item.rel == artifact.rel:
+                continue
+            snapshot[f"级联决策输入 {item.rel}"] = (
+                item.entry,
+                _task_file_digest(item.entry),
+            )
 
     document = _artifact_document(root, artifact)
     try:
@@ -1017,7 +1109,24 @@ def cmd_advance(root: Path, args) -> int:
             )
 
     # §5.2 规则 3:跨层推进时上游必须 Ready
-    artifacts = discover_artifacts(root)
+    if artifacts is None:
+        artifacts = _discover_artifacts(root)
+
+    # §5 Deprecated 级联:目标是规格时,现存且仍非 Deprecated 的下游
+    # TD / Test Case 传递跟随。只读图与状态来定写集,不创建任何缺失制品;
+    # 已 Deprecated 的节点不改写,但仍作为传递路径继续向下游走。
+    cascade_targets: list[Artifact] = []
+    if target_state == "Deprecated":
+        for item in _downstream_artifacts(root, artifact, artifacts):
+            downstream_text = _entry_text(root, item)
+            if parse_status(downstream_text, item.rel).state == "Deprecated":
+                continue
+            cascade_targets.append(item)
+            if section_span(downstream_text.split("\n"), REVIEW_HEADING_KEY) is None:
+                problems.append(
+                    f"下游制品 {item.rel} 缺少 `## 复审 (Review)` 段 —— 无法写入复审块"
+                )
+
     upstreams = resolve_upstream(root, artifact, artifacts)
     if target_state in ("Ready", "Implemented"):
         for item in upstreams:
@@ -1083,6 +1192,9 @@ def cmd_advance(root: Path, args) -> int:
         elif section_span(_entry_text(root, sibling).split("\n"), REVIEW_HEADING_KEY) is None:
             problems.append(f"兄弟制品 {sibling.rel} 缺少 `## 复审 (Review)` 段 —— 无法写入复审块")
 
+    # 级联下游与目标使用同一份外部废弃事实,不借用下游自己的授权来源。
+    cascade_basis: list[str] = [shared_external] if shared_external else []
+
     # Deprecated 的状态依据必须是 external:(F9 取代原 decision:)
     if target_state == "Deprecated":
         if not any(item.startswith("external:") for item in basis_items):
@@ -1098,23 +1210,25 @@ def cmd_advance(root: Path, args) -> int:
         print("  (目标文件未做任何修改)", file=sys.stderr)
         return EXIT_FAIL
 
-    # 本次转换要写的制品:目标 + 已在 Ready 的兄弟(PRD 与 Tech Design 同时进入 Implemented)。
-    # 每个制品各自算自己的正文与依据 —— 兄弟用同一份外部事实依据。
+    # 本次转换要写的制品:目标 + 已在 Ready 的兄弟(PRD 与 Tech Design 同时进入
+    # Implemented)+ Deprecated 级联下游。所有写集在进入这里前已完成校验。
     writes: list[tuple[Artifact, str, list[str], str]] = []
-    for art, basis in [(artifact, basis_items)] + [(sib, sibling_basis) for sib in spec_siblings]:
-        text = apply_status_block(
-            _entry_text(root, art),
-            render_status_block(target_state, subject, timestamp, ",".join(basis)),
-        )
-        if parse_review(text, art.rel).reviewer:
-            review_note = "原样保留(复审块已有署名,机器不覆盖)"
-        else:
-            text = apply_review_block(
-                text, render_review_block(reviewer, review_date, conclusion, method)
-            )
-            review_note = (
-                f"机器写入 评审人={reviewer} 日期={review_date} 结论={conclusion} 方式={method}"
-            )
+    mark = _AdvanceMark(
+        state=target_state,
+        subject=subject,
+        timestamp=timestamp,
+        reviewer=reviewer,
+        review_date=review_date,
+        conclusion=conclusion,
+        method=method,
+    )
+    write_specs = (
+        [(artifact, basis_items)]
+        + [(sib, sibling_basis) for sib in spec_siblings]
+        + [(item, cascade_basis) for item in cascade_targets]
+    )
+    for art, basis in write_specs:
+        text, review_note = _render_advance_text(art, _entry_text(root, art), basis, mark)
         writes.append((art, text, basis, review_note))
 
     plan: list[list[str]] = []

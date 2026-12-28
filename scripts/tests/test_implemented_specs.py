@@ -24,10 +24,14 @@ Plan 层已退役,不再是规格制品;Test Case 独立于规格生命周期。
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from _support import (
     CRITERIA_FIXTURE,
@@ -39,7 +43,7 @@ from _support import (
     sha256_of,
 )
 
-from lib import artifacts, criteria, dispatch
+from lib import artifacts, commands, criteria, dispatch
 
 TOPIC = "spec-demo"
 PRD_REL = f"prd/2026-11-22/{TOPIC}.md"
@@ -341,6 +345,474 @@ class PlanRetirementTests(unittest.TestCase):
         self.assertIn("Plan 层已退役", out)
         self.assertEqual(sha256_of(repo / legacy_rel), before, "遗留 Plan 文件必须字节级不变")
         self.assertEqual(control_files(repo), [], "被拒绝的推进不得留下控制平面")
+
+
+RETIRE_ACTOR = "agent:retire-bot"
+RETIRE_BASIS = f"external:{EXTERNAL_REF}"
+RETIRED_TD = "tech_design/2026-11-22-alt"
+RETIRED_TD_REL = f"{RETIRED_TD}/README.md"
+RETIRED_TC_REL = "test_cases/2026-11-22/alt.md"
+
+
+def clear_review(text: str) -> str:
+    """保留复审段标题,清空四个字段 —— 模拟等待机器填写的空复审块。"""
+    fields = ("评审人", "评审日期", "评审结论", "评审方式")
+    return "\n".join(
+        line
+        for line in text.split("\n")
+        if not any(line.startswith(f"> **{field}**:") for field in fields)
+    )
+
+
+def add_links(text: str, paths: list[str]) -> str:
+    """给制品追加显式上游链接段。"""
+    links = "\n".join(f"- `{path}`" for path in paths)
+    return f"{text}\n\n## 链接 (Links)\n\n{links}\n"
+
+
+class DeprecatedCascadeTests(unittest.TestCase):
+    """WORKFLOW §5:Deprecated 沿现有 PRD → Tech Design → Test Case 关系传递。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def _repo(self, files: dict[str, str]) -> Path:
+        return make_repo(self.base, files)
+
+    def _retire(self, repo: Path, *extra: str, target: str = PRD_REL):
+        return run_cli(
+            repo,
+            "advance",
+            target,
+            "--to",
+            "Deprecated",
+            "--actor",
+            RETIRE_ACTOR,
+            "--external",
+            EXTERNAL_REF,
+            *extra,
+        )
+
+    def _digests(self, repo: Path, rels: tuple[str, ...]) -> dict[str, str]:
+        return {rel: sha256_of(repo / rel) for rel in rels}
+
+    def _assert_deprecated(
+        self, text: str, rel: str, expected_timestamp: str | None = None
+    ) -> str:
+        status = commands.parse_status(text, rel)
+        self.assertEqual(status.state, "Deprecated", rel)
+        self.assertEqual(status.subject, RETIRE_ACTOR, rel)
+        self.assertEqual(status.basis, RETIRE_BASIS, rel)
+        self.assertTrue(status.timestamp, rel)
+        if expected_timestamp is not None:
+            self.assertEqual(status.timestamp, expected_timestamp, rel)
+        return status.timestamp or ""
+
+    def test_deprecated_cascades_through_existing_chain(self) -> None:
+        """PRD → TD → Test Case 全部 Deprecated;同一依据/主体/时间,复审按规则保留或补填。"""
+        prd_text = read_fixture("spec-prd.md")
+        td_before = clear_review(read_fixture("spec-td-readme.md"))
+        tc_before = read_fixture("retire-test-case.md")
+        self.assertIsNone(commands.parse_review(td_before, TD_ARTIFACT_REL).reviewer)
+        signed_prd_review = (
+            "> **评审人**: agent:sddctl\n"
+            "> **评审日期**: 2026-11-22\n"
+            "> **评审结论**: 通过\n"
+            "> **评审方式**: 自动判据"
+        )
+        signed_tc_review = (
+            "> **评审人**: qa-owner\n"
+            "> **评审日期**: 2026-11-22\n"
+            "> **评审结论**: 通过\n"
+            "> **评审方式**: 人工介入"
+        )
+        self.assertIn(signed_prd_review, prd_text)
+        self.assertIn(signed_tc_review, tc_before)
+        repo = self._repo(
+            spec_files(
+                **{
+                    TD_REL: td_before,
+                    TC_REL: tc_before,
+                }
+            )
+        )
+
+        result = self._retire(repo)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        prd_after = (repo / PRD_REL).read_text(encoding="utf-8")
+        td_after = (repo / TD_REL).read_text(encoding="utf-8")
+        tc_after = (repo / TC_REL).read_text(encoding="utf-8")
+        timestamp = self._assert_deprecated(prd_after, PRD_REL)
+        self._assert_deprecated(td_after, TD_ARTIFACT_REL, timestamp)
+        self._assert_deprecated(tc_after, TC_REL, timestamp)
+
+        # 已有人工/自动署名的复审块逐字保留,不被新的 --actor 覆盖。
+        self.assertIn(signed_prd_review, prd_after)
+        self.assertIn(signed_tc_review, tc_after)
+        # 空的复审块由机器补填成与目标相同的 actor/外部事实方式。
+        filled = commands.parse_review(td_after, TD_ARTIFACT_REL)
+        self.assertEqual(filled.reviewer, RETIRE_ACTOR)
+        self.assertEqual(filled.conclusion, "通过")
+        self.assertEqual(filled.method, "外部事实")
+        self.assertTrue(filled.review_date)
+        self.assertEqual(control_files(repo), [], "级联推进不得写控制平面")
+
+    def test_deprecated_cascades_over_multiple_explicit_and_conventional_branches(self) -> None:
+        """同一 PRD 的两个 TD 分支及各自 Test Case 都跟随,含已 Implemented 的下游。"""
+        td_alt = add_links(set_state(read_fixture("spec-td-readme.md"), "Implemented", "external:prior"), [PRD_REL])
+        tc_alt = add_links(
+            clear_review(read_fixture("retire-test-case.md")),
+            [PRD_REL, f"{RETIRED_TD}/"],
+        )
+        files = spec_files(
+            **{
+                TD_REL: read_fixture("spec-td-readme.md"),
+                TC_REL: read_fixture("retire-test-case.md"),
+                RETIRED_TD_REL: td_alt,
+                RETIRED_TC_REL: tc_alt,
+            }
+        )
+        repo = self._repo(files)
+        entries = {
+            PRD_REL: PRD_REL,
+            TD_ARTIFACT_REL: TD_REL,
+            TC_REL: TC_REL,
+            RETIRED_TD: RETIRED_TD_REL,
+            RETIRED_TC_REL: RETIRED_TC_REL,
+        }
+
+        result = self._retire(repo)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        timestamps = []
+        for rel, entry in entries.items():
+            text = (repo / entry).read_text(encoding="utf-8")
+            timestamps.append(self._assert_deprecated(text, rel))
+        self.assertEqual(len(set(timestamps)), 1, "目标与所有下游必须是同一个状态时间")
+        machine_filled = commands.parse_review(
+            (repo / RETIRED_TC_REL).read_text(encoding="utf-8"), RETIRED_TC_REL
+        )
+        self.assertEqual(machine_filled.reviewer, RETIRE_ACTOR, "显式链接到的 TC 也须被级联补填复审块")
+        self.assertEqual(machine_filled.method, "外部事实")
+        self.assertEqual(control_files(repo), [])
+
+    def test_deprecating_td_or_test_case_cascades_only_downstream(self) -> None:
+        """以 TD 为目标只级联其 TC,以 TC 为目标只改自己;上游始终字节不变。"""
+        base_files = spec_files(
+            **{
+                TD_REL: read_fixture("spec-td-readme.md"),
+                TC_REL: read_fixture("retire-test-case.md"),
+            }
+        )
+        for name, target, expected_changed, expected_untouched in (
+            ("td-target", TD_REL, (TD_REL, TC_REL), (PRD_REL,)),
+            ("tc-target", TC_REL, (TC_REL,), (PRD_REL, TD_REL)),
+        ):
+            with self.subTest(target=target):
+                repo = make_repo(self.base / name, base_files)
+                before = self._digests(repo, (PRD_REL, TD_REL, TC_REL))
+
+                result = self._retire(repo, target=target)
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for rel in expected_untouched:
+                    self.assertEqual(sha256_of(repo / rel), before[rel], f"{rel} 不是 {target} 的下游")
+                timestamps = []
+                for rel in expected_changed:
+                    artifact_rel = TD_ARTIFACT_REL if rel == TD_REL else rel
+                    text = (repo / rel).read_text(encoding="utf-8")
+                    timestamps.append(self._assert_deprecated(text, artifact_rel))
+                self.assertEqual(len(set(timestamps)), 1)
+                self.assertEqual(control_files(repo), [])
+
+    def test_missing_optional_downstream_artifacts_are_not_created(self) -> None:
+        """只有 PRD 或 PRD+TD 时,不凭空创建缺失的 TD / Test Case。"""
+        cases = (
+            ("prd-only", {PRD_REL: read_fixture("spec-prd.md")}),
+            (
+                "prd-and-td",
+                {
+                    PRD_REL: read_fixture("spec-prd.md"),
+                    TD_REL: read_fixture("spec-td-readme.md"),
+                },
+            ),
+        )
+        for name, files in cases:
+            with self.subTest(case=name):
+                # make_repo 共用 self.base/repo;每个子例使用独立仓库目录。
+                repo = make_repo(self.base / name, files)
+                before_files = sorted(
+                    path.relative_to(repo).as_posix()
+                    for path in repo.rglob("*")
+                    if path.is_file()
+                )
+
+                result = self._retire(repo)
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                after_files = sorted(
+                    path.relative_to(repo).as_posix()
+                    for path in repo.rglob("*")
+                    if path.is_file()
+                )
+                self.assertEqual(after_files, before_files, "级联不得创建任何新文件")
+                self.assertFalse((repo / "test_cases").exists())
+                if name == "prd-only":
+                    self.assertFalse((repo / "tech_design").exists())
+                prd_text = (repo / PRD_REL).read_text(encoding="utf-8")
+                self._assert_deprecated(prd_text, PRD_REL)
+
+    def test_already_deprecated_downstream_is_untouched_but_still_relays(self) -> None:
+        """已 Deprecated 的 TD 字节不变;它下游仍 Ready 的 TC 仍被传递废弃。"""
+        td_already = set_state(
+            read_fixture("spec-td-readme.md"), "Deprecated", "external:old-ticket"
+        )
+        repo = self._repo(
+            spec_files(
+                **{
+                    TD_REL: td_already,
+                    TC_REL: read_fixture("retire-test-case.md"),
+                }
+            )
+        )
+        td_before = sha256_of(repo / TD_REL)
+
+        result = self._retire(repo)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sha256_of(repo / TD_REL), td_before, "已 Deprecated 的 TD 必须字节级不变")
+        prd_after = (repo / PRD_REL).read_text(encoding="utf-8")
+        tc_after = (repo / TC_REL).read_text(encoding="utf-8")
+        timestamp = self._assert_deprecated(prd_after, PRD_REL)
+        self._assert_deprecated(tc_after, TC_REL, timestamp)
+        self.assertNotIn("external:old-ticket", prd_after)
+        self.assertEqual(control_files(repo), [])
+
+    def test_preflight_failures_write_nothing(self) -> None:
+        """缺下游复审段或缺外部依据都在任何写盘前失败,三件全部字节不变。"""
+        td_no_review = read_fixture("spec-td-readme.md").replace("## 复审 (Review)\n", "")
+        cases = (
+            (
+                "missing-downstream-review",
+                spec_files(
+                    **{
+                        TD_REL: read_fixture("spec-td-readme.md"),
+                        TC_REL: td_no_review,
+                    }
+                ),
+                "下游制品 " + TC_REL,
+            ),
+            (
+                "missing-external",
+                spec_files(
+                    **{
+                        TD_REL: read_fixture("spec-td-readme.md"),
+                        TC_REL: read_fixture("retire-test-case.md"),
+                    }
+                ),
+                "external:",
+            ),
+        )
+        for name, files, expected in cases:
+            with self.subTest(case=name):
+                repo = make_repo(self.base / name, files)
+                before = self._digests(repo, (PRD_REL, TD_REL, TC_REL))
+                if name == "missing-external":
+                    result = run_cli(
+                        repo,
+                        "advance",
+                        PRD_REL,
+                        "--to",
+                        "Deprecated",
+                        "--actor",
+                        RETIRE_ACTOR,
+                    )
+                else:
+                    result = self._retire(repo)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout + result.stderr)
+                self.assertEqual(self._digests(repo, (PRD_REL, TD_REL, TC_REL)), before)
+                self.assertEqual(control_files(repo), [])
+
+    def test_dry_run_lists_target_and_all_cascade_writes_without_writing(self) -> None:
+        """dry-run 的计划列出目标、TD、TC;所有文件与目录保持原样。"""
+        repo = self._repo(
+            spec_files(
+                **{
+                    TD_REL: read_fixture("spec-td-readme.md"),
+                    TC_REL: read_fixture("retire-test-case.md"),
+                }
+            )
+        )
+        before = self._digests(repo, (PRD_REL, TD_REL, TC_REL))
+        before_files = sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file())
+
+        result = self._retire(repo, "--dry-run")
+
+        out = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, out)
+        self.assertIn("计划(未写任何文件)", out)
+        for rel in (PRD_REL, TD_ARTIFACT_REL, TC_REL):
+            self.assertIn(f"制品: {rel}", out, f"dry-run 计划漏列 {rel}")
+        self.assertNotIn("已推进", out)
+        self.assertEqual(self._digests(repo, (PRD_REL, TD_REL, TC_REL)), before)
+        self.assertEqual(
+            sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file()),
+            before_files,
+        )
+
+    def _advance_in_process(self, repo: Path) -> tuple[int, str]:
+        args = SimpleNamespace(
+            artifact=PRD_REL,
+            to="Deprecated",
+            actor=RETIRE_ACTOR,
+            external=EXTERNAL_REF,
+            dry_run=False,
+        )
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = commands.cmd_advance(repo, args)
+        return code, out.getvalue() + err.getvalue()
+
+    def test_snapshot_drift_in_target_or_downstream_writes_nothing(self) -> None:
+        """校验期间目标或下游入口变改 ⇒ 快照漂移、退出 1,提前写入的任何文件都不变。"""
+        for drift_rel, expected_label in (
+            (PRD_REL, f"目标制品 {PRD_REL}"),
+            (TD_REL, f"级联决策输入 {TD_ARTIFACT_REL}"),
+        ):
+            with self.subTest(drift=drift_rel):
+                repo = make_repo(
+                    self.base / ("drift-" + ("target" if drift_rel == PRD_REL else "downstream")),
+                    spec_files(
+                        **{
+                            TD_REL: read_fixture("spec-td-readme.md"),
+                            TC_REL: read_fixture("retire-test-case.md"),
+                        }
+                    ),
+                )
+                real = commands.evaluate_layer
+                calls = {"count": 0}
+
+                def drift(*args, **kwargs):
+                    if calls["count"] == 0:
+                        path = repo / drift_rel
+                        path.write_text(path.read_text(encoding="utf-8") + "\n<!-- injected drift -->\n", encoding="utf-8")
+                    calls["count"] += 1
+                    return real(*args, **kwargs)
+
+                with mock.patch.object(commands, "evaluate_layer", side_effect=drift):
+                    code, text = self._advance_in_process(repo)
+
+                self.assertGreaterEqual(calls["count"], 1)
+                self.assertEqual(code, 1, text)
+                self.assertIn("快照漂移", text)
+                self.assertIn(expected_label, text)
+                # 注入的变更是唯一例外;其余文件必须保持进入命令时的原始字节。
+                for rel in (PRD_REL, TD_REL, TC_REL):
+                    original = read_fixture("spec-td-readme.md") if rel == TD_REL else (
+                        read_fixture("retire-test-case.md") if rel == TC_REL else read_fixture("spec-prd.md")
+                    )
+                    actual = (repo / rel).read_text(encoding="utf-8")
+                    if rel == drift_rel:
+                        self.assertEqual(actual, original + "\n<!-- injected drift -->\n")
+                    else:
+                        self.assertEqual(actual, original, f"漂移拒绝后 {rel} 必须零改动")
+                self.assertNotIn("已推进", text)
+                self.assertEqual(control_files(repo), [])
+
+    def test_implemented_advance_is_still_not_a_cascade(self) -> None:
+        """普通 Implemented 只推进规格双件,同 topic 的 Ready Test Case 不被改写。"""
+        repo = self._repo(
+            spec_files(
+                **{
+                    TD_REL: read_fixture("spec-td-readme.md"),
+                    TC_REL: read_fixture("retire-test-case.md"),
+                }
+            )
+        )
+        tc_before = sha256_of(repo / TC_REL)
+
+        result = run_cli(repo, "advance", PRD_REL, "--to", "Implemented", "--external", EXTERNAL_REF)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for rel, entry in ((PRD_REL, PRD_REL), (TD_ARTIFACT_REL, TD_REL)):
+            status = commands.parse_status((repo / entry).read_text(encoding="utf-8"), rel)
+            self.assertEqual(status.state, "Implemented", rel)
+            self.assertIn(RETIRE_BASIS, status.basis or "", rel)
+        self.assertEqual(sha256_of(repo / TC_REL), tc_before, "Implemented 推进不得级联 Test Case")
+        self.assertEqual(commands.parse_status((repo / TC_REL).read_text(encoding="utf-8"), TC_REL).state, "Ready")
+
+
+class RetiredPlanActivePathGuardTests(unittest.TestCase):
+    """P0:现行层路径不能替带旧 Plan 模板标记的文档洗白。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def test_infer_layer_rejects_retired_plan_markers_on_active_paths(self) -> None:
+        active_paths = (
+            PRD_REL,
+            TD_REL,
+            TC_REL,
+        )
+        markers = (
+            "## 变更索引",
+            "## 变更清单",
+            "## TDD 执行流程",
+            "## 跨文件引用对账",
+            "## 脚本类验证项",
+            "# Plan: 遗留方案",
+            "### Change #1: 遗留变更",
+        )
+        for rel in active_paths:
+            for marker in markers:
+                with self.subTest(rel=rel, marker=marker):
+                    with self.assertRaises(commands.UsageError) as caught:
+                        commands._infer_layer(rel, f"# 遗留制品\n\n{marker}\n\n正文\n")
+                    self.assertIn("Plan 层已退役", str(caught.exception))
+
+    def test_discovered_plan_shaped_doc_under_active_path_fails_closed(self) -> None:
+        cases = (
+            (PRD_REL, "spec-prd.md", "## 变更清单"),
+            (TD_REL, "spec-td-readme.md", "## 跨文件引用对账"),
+            (TC_REL, "retire-test-case.md", "## TDD 执行流程"),
+        )
+        for index, (rel, fixture, marker) in enumerate(cases):
+            with self.subTest(rel=rel, marker=marker):
+                repo = make_repo(
+                    self.base / str(index),
+                    {rel: read_fixture(fixture) + f"\n{marker}\n\n- 遗留条目\n"},
+                )
+                for args in (("scan", "--json"), ("criteria", rel)):
+                    with self.subTest(command=args[0]):
+                        result = run_cli(repo, *args)
+                        out = result.stdout + result.stderr
+                        self.assertEqual(result.returncode, 2, out)
+                        self.assertIn("Plan 层已退役", out)
+                        self.assertIn(rel, out)
+
+    def test_legitimate_active_specs_and_historical_prose_are_not_rejected(self) -> None:
+        for fixture in ("spec-prd.md", "spec-td-readme.md", "retire-test-case.md"):
+            with self.subTest(fixture=fixture):
+                self.assertIsNone(artifacts.retired_plan_marker(read_fixture(fixture)))
+        prose = read_fixture("spec-prd.md") + (
+            "\n\n迁移说明:旧模板的 `## 变更清单` 或 `# Plan:` 标题只是历史引用,本文不是 Plan。\n"
+        )
+        self.assertIsNone(artifacts.retired_plan_marker(prose))
+        self.assertEqual(commands._infer_layer(PRD_REL, prose), "prd")
+        self.assertEqual(commands._infer_layer(TD_REL, prose), "td")
+        self.assertEqual(commands._infer_layer(TC_REL, prose), "test-case")
+        # 现行 TD 可以用「验证用例」等通用段落承载关联场景,不能误判为旧 Plan。
+        active_td = read_fixture("spec-td-readme.md") + (
+            "\n\n## 验证用例\n\n### V-1: 正常路径\n\n**场景**: S-1\n"
+        )
+        self.assertIsNone(artifacts.retired_plan_marker(active_td))
+        self.assertEqual(commands._infer_layer(TD_REL, active_td), "td")
 
 
 if __name__ == "__main__":
