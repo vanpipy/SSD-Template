@@ -329,7 +329,14 @@ def active_fixture_files() -> dict[str, str]:
 
 ## 状态机约定
 
-样例仅在 Draft 与 Ready 之间由显式推进命令改写状态。
+> **状态取值**: 只能是 `Draft` / `Ready` / `Implemented` / `Deprecated` 四者之一。
+
+| 状态 | 含义 | 校验约束 |
+|------|------|----------|
+| **Draft** | 初稿, 内容可能不全 | 无(评审四行可留空) |
+| **Ready** | 内容完整, 评审通过 | 必须伴生 `acceptance-sample-key-points.md`; `## 复审 (Review)` 四行已签署 |
+| **Implemented** | 用例已实际执行过 | 必须伴生 `acceptance-sample-key-points.md`; 需外部事实依据 |
+| **Deprecated** | 已废弃, 不再维护 | 无; 上游 `Deprecated` 时**级联**转入 |
 
 ## 复审 (Review)
 
@@ -629,18 +636,17 @@ def a5w_failed_write_is_atomic(cwd: Path) -> None:
 
 # ---------------------------------------------------------------- A-6 机器推进写路径
 _QUOTE_STATUS_PREFIX = "> **状态**: "
+_TC_STATUS_LEGEND_HEADER = "| 状态 | 含义 | 校验约束 |"
+_TC_METADATA_STATUS_RE = re.compile(r"^\s*\|\s*\*\*(?P<key>[^*]+)\*\*\s*\|\s*(?P<value>[^|]*?)\s*\|")
 
 
 def _metadata_status_values(text: str) -> list[str]:
-    """按字段契约读取元信息表中的全部状态镜像值（与 check-md-schema 的单元格规则一致）。"""
+    """只读取元信息表的规范粗体 `**状态**` 镜像值，忽略状态机说明表的普通 `状态` 表头。"""
     values: list[str] = []
     for line in text.splitlines():
-        if not line.startswith("|"):
-            continue
-        fields = line.split("|")
-        key = fields[1].strip(" \t").replace("*", "") if len(fields) > 1 else ""
-        if key == "状态":
-            values.append(fields[2].strip(" \t") if len(fields) > 2 else "")
+        match = _TC_METADATA_STATUS_RE.match(line)
+        if match and match.group("key").strip() == "状态":
+            values.append(match.group("value").strip(" \t"))
     return values
 
 
@@ -669,6 +675,13 @@ def _state_defects(text: str, expected: str, *, require_meta: bool) -> list[str]
         if quoted and mirrored and quoted[0] != mirrored[0]:
             defects.append(f"引用块与元信息表状态不一致（{quoted[0]!r} != {mirrored[0]!r}）")
     return defects
+
+
+def _status_legend_defects(text: str) -> list[str]:
+    """状态机释义表的普通 `状态` 表头不是镜像，写路径必须原样保留该表头。"""
+    if _TC_STATUS_LEGEND_HEADER in text.splitlines():
+        return []
+    return [f"状态机说明表被改写或缺失（应保留 `{_TC_STATUS_LEGEND_HEADER}`）"]
 
 
 def _ready_defects(text: str, layer_prefix: str) -> list[str]:
@@ -770,6 +783,7 @@ def a6c_advance_tc(cwd: Path) -> None:
     defects = [] if rc == 0 and "已推进" in out else [f"advance rc={rc}: {out.strip()[:200]}"]
     if rc == 0:
         defects += _ready_defects(text, "TC")
+        defects += _status_legend_defects(text)
         criteria_rc, criteria_out = _ssdctl(cwd, "criteria", TC_REL)
         if criteria_rc != 0:
             defects.append(f"推进后判据 rc={criteria_rc}: {criteria_out.strip()[:160]}")
@@ -810,6 +824,8 @@ def a6d_deprecation_cascades_through_tc(cwd: Path) -> None:
             text = path.read_text(encoding="utf-8")
             lines = text.splitlines()
             layer_defects = _state_defects(text, "Deprecated", require_meta=require_meta)
+            if require_meta:
+                layer_defects += _status_legend_defects(text)
             if f"> **状态主体**: {ACTOR}" not in lines:
                 layer_defects.append("状态主体不是验收 actor")
             if f"> **状态依据**: {basis}" not in lines:
@@ -886,6 +902,8 @@ def a7_human_loop(cwd: Path) -> None:
         lines = text.splitlines()
         kept = all(line in lines for line in expected)
         state_defects = _state_defects(text, "Ready", require_meta=label == "TC")
+        if label == "TC":
+            state_defects += _status_legend_defects(text)
         status_ok = not state_defects and f"> **状态主体**: {DEFAULT_ACTOR}" in lines
         no_shadow = "decision:" not in text
         schema_ok = label != "TC" or _schema(cwd, entry_rel)[0] == 0
