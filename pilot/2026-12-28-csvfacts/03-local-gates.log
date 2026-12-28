@@ -1,0 +1,36 @@
+T-03 local repository gates on exact feature revision (2026-12-28 UTC; host local date 2026-12-29 +08)
+external repo: D:/project/ssd-pilot-csvfacts
+branch: feature/csvfacts-cli
+revision: 5cb687aa8b9c57d9355afab469db09cfb9c21090
+runtime: Python 3.13.14 (WSL stdlib only, no install/network)
+command 1: python3 -m compileall -q src tests
+runtime_exit_codes: compileall=0, unittest=0
+command 2: python3 -m unittest discover -s tests -v
+--- actual combined output (compileall printed nothing) ---
+test_directory_instead_of_file_is_an_operational_error (test_cli.CliTests.test_directory_instead_of_file_is_an_operational_error) ... ok
+test_invalid_human_output_lists_issues_and_exits_one (test_cli.CliTests.test_invalid_human_output_lists_issues_and_exits_one) ... ok
+test_invalid_json_is_machine_readable_and_still_exits_one (test_cli.CliTests.test_invalid_json_is_machine_readable_and_still_exits_one) ... ok
+test_json_preserves_unicode_issue_messages_for_empty_columns (test_cli.CliTests.test_json_preserves_unicode_issue_messages_for_empty_columns) ... ok
+test_missing_command_and_unknown_command_are_usage_errors (test_cli.CliTests.test_missing_command_and_unknown_command_are_usage_errors) ... ok
+test_missing_file_is_an_operational_error_even_in_json_mode (test_cli.CliTests.test_missing_file_is_an_operational_error_even_in_json_mode) ... ok
+test_valid_human_output_is_stable (test_cli.CliTests.test_valid_human_output_is_stable) ... ok
+test_valid_json_has_stable_schema_and_empty_issue_list (test_cli.CliTests.test_valid_json_has_stable_schema_and_empty_issue_list) ... ok
+test_invalid_utf8_is_reported_without_partial_analysis (test_core.ByteIntegrityTests.test_invalid_utf8_is_reported_without_partial_analysis) ... ok
+test_nul_byte_is_rejected (test_core.ByteIntegrityTests.test_nul_byte_is_rejected) ... ok
+test_unterminated_quoted_field_is_malformed (test_core.ByteIntegrityTests.test_unterminated_quoted_field_is_malformed) ... ok
+test_blank_first_record_is_not_a_header (test_core.StructuralIssueTests.test_blank_first_record_is_not_a_header) ... ok
+test_empty_and_duplicate_names_are_reported_independently (test_core.StructuralIssueTests.test_empty_and_duplicate_names_are_reported_independently) ... ok
+test_empty_cells_count_only_width_correct_rows (test_core.StructuralIssueTests.test_empty_cells_count_only_width_correct_rows) ... ok
+test_empty_file_reports_missing_header (test_core.StructuralIssueTests.test_empty_file_reports_missing_header) ... ok
+test_multiline_record_uses_its_starting_line_and_next_record_is_counted (test_core.StructuralIssueTests.test_multiline_record_uses_its_starting_line_and_next_record_is_counted) ... ok
+test_width_mismatches_and_blank_records_are_located_by_record_and_physical_line (test_core.StructuralIssueTests.test_width_mismatches_and_blank_records_are_located_by_record_and_physical_line) ... ok
+test_crlf_records_are_not_counted_as_empty_trailing_cells (test_core.ValidInputTests.test_crlf_records_are_not_counted_as_empty_trailing_cells) ... ok
+test_header_only_file_is_valid (test_core.ValidInputTests.test_header_only_file_is_valid) ... ok
+test_header_whitespace_is_normalized_but_data_space_is_not_empty (test_core.ValidInputTests.test_header_whitespace_is_normalized_but_data_space_is_not_empty) ... ok
+test_quoted_fields_multiline_cells_bom_and_empty_counts (test_core.ValidInputTests.test_quoted_fields_multiline_cells_bom_and_empty_counts) ... ok
+test_unicode_column_names_are_preserved (test_core.ValidInputTests.test_unicode_column_names_are_preserved) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.019s
+
+OK

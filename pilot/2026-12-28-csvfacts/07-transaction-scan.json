@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "ok": true,
+  "problems": [],
+  "transactions": [
+    {
+      "id": "2026-12-28-csvfacts-pilot",
+      "last_record": "2026-12-28-csvfacts-pilot-03-out",
+      "outcome": "converted",
+      "record_count": 3,
+      "state": "Closed",
+      "tasks": [
+        "task/2026-12-28-csvfacts-pilot/T-01-contract-tests.md",
+        "task/2026-12-28-csvfacts-pilot/T-02-implementation.md",
+        "task/2026-12-28-csvfacts-pilot/T-03-repository-gates.md",
+        "task/2026-12-28-csvfacts-pilot/T-04-merge-verification.md",
+        "task/2026-12-28-csvfacts-pilot/T-05-report.md",
+        "task/2026-12-28-csvfacts-pilot/T-90-write-conflict-probe.md"
+      ]
+    }
+  ]
+}

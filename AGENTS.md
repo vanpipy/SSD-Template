@@ -17,6 +17,7 @@
 | 标识 | 仓库 | Git URL | 本地路径 | 角色 | 主要语言 | 说明 |
 |------|------|---------|----------|------|----------|------|
 | **A** | (本仓库) | (本仓 remote) | `./` | Wiki / Spec | Markdown | 规格真源，固定为 A |
+| **B** | csvfacts | file:///D:/project/ssd-pilot-csvfacts | `/mnt/d/project/ssd-pilot-csvfacts` | Code workspace | Python | P2 外部试点：UTF-8 CSV 导入前检查器 |
 
 每个外部代码仓追加一行：标识用稳定的单字母（`B` / `C` / …），角色为 `Code workspace`；Git URL 和本地路径供 clone 与基线校验使用，必须指向实际本地工作区。禁止把目录名或口语化名称当标识，也不要写“后端仓库”之类的引用名。
 
@@ -31,7 +32,7 @@
 | 标识 | AGENTS.md 路径 |
 |------|---------------|
 | **A** | `./AGENTS.md`（本文件） |
-| **B** / **C** / … | 按 §1.1 本地路径填写 |
+| **B** | `/mnt/d/project/ssd-pilot-csvfacts/AGENTS.md`（本机 WSL Python 可解析的 §1.1 本地路径） |
 
 各代码仓自己的 `AGENTS.md` 定义实现侧门禁（代码、Lint、测试）；§1.3 的路径映射与 §1.1 同步。
 

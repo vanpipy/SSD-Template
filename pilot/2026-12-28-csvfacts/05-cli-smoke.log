@@ -1,0 +1,62 @@
+T-05 end-to-end CLI smoke on merged main (2026-12-28 UTC; /tmp data removed after run)
+external repo: D:/project/ssd-pilot-csvfacts
+revision: f3f65b582307bb6dbe6c7581153941f6bcaf643a
+runtime: Python 3.13.14 (WSL); PYTHONPATH=src checkout, no installation/network
+fixture healthy.csv = name,score; Ada,10; Grace,<empty>; Ada,10
+fixture bad-width.csv = name,score; Ada,topsecret,extra
+PYTHONPATH below is the absolute src checkout scrubbed to PYTHONPATH=src in displayed command labels
+--- actual stdout/stderr transcript ---
+$ PYTHONPATH=src python3 -m csvfacts check healthy.csv
+OK: healthy.csv
+  columns (2): name, score
+  data rows: 3
+  empty cells: name=0, score=1
+[exit 0]
+$ PYTHONPATH=src python3 -m csvfacts check healthy.csv --json
+{
+  "schema_version": 1,
+  "path": "healthy.csv",
+  "valid": true,
+  "columns": [
+    "name",
+    "score"
+  ],
+  "row_count": 3,
+  "empty_cells": [
+    0,
+    1
+  ],
+  "size_bytes": 32,
+  "issues": []
+}
+[exit 0]
+$ PYTHONPATH=src python3 -m csvfacts check bad-width.csv --json
+{
+  "schema_version": 1,
+  "path": "bad-width.csv",
+  "valid": false,
+  "columns": [
+    "name",
+    "score"
+  ],
+  "row_count": 1,
+  "empty_cells": [
+    0,
+    0
+  ],
+  "size_bytes": 31,
+  "issues": [
+    {
+      "code": "row_width",
+      "record": 2,
+      "line": 2,
+      "message": "expected 2 cells, found 3"
+    }
+  ]
+}
+[exit 1]
+$ PYTHONPATH=src python3 -m csvfacts check missing.csv --json >missing.stdout 2>missing.stderr
+--- captured stderr ---
+csvfacts: cannot read missing.csv: No such file or directory
+--- captured stdout bytes: 0 ---
+[exit 2]

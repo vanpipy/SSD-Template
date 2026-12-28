@@ -1,0 +1,165 @@
+{
+  "authorized": [
+    "task/2026-12-28-csvfacts-pilot/T-01-contract-tests.md",
+    "task/2026-12-28-csvfacts-pilot/T-02-implementation.md",
+    "task/2026-12-28-csvfacts-pilot/T-03-repository-gates.md",
+    "task/2026-12-28-csvfacts-pilot/T-04-merge-verification.md",
+    "task/2026-12-28-csvfacts-pilot/T-05-report.md",
+    "task/2026-12-28-csvfacts-pilot/T-90-write-conflict-probe.md"
+  ],
+  "enabled": true,
+  "ok": true,
+  "problems": [],
+  "tasks": [
+    {
+      "attempt": null,
+      "attempts": 1,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [],
+      "dispatchable": false,
+      "display": "Done",
+      "reasons": [
+        "任务已处于终态 Done"
+      ],
+      "state": "Done",
+      "task": "task/2026-12-28-csvfacts-pilot/T-01-contract-tests.md",
+      "task_id": "T-01-contract-tests",
+      "title": "T-01 先提交失败的核心与 CLI 契约测试",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/01-red-tests.log"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 1,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [
+        "task/2026-12-28-csvfacts-pilot/T-01-contract-tests.md"
+      ],
+      "dispatchable": false,
+      "display": "Done",
+      "reasons": [
+        "任务已处于终态 Done"
+      ],
+      "state": "Done",
+      "task": "task/2026-12-28-csvfacts-pilot/T-02-implementation.md",
+      "task_id": "T-02-implementation",
+      "title": "T-02 实现 csvfacts 使核心与 CLI 契约转绿",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/02-green-tests.log"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 1,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [
+        "task/2026-12-28-csvfacts-pilot/T-02-implementation.md"
+      ],
+      "dispatchable": false,
+      "display": "Done",
+      "reasons": [
+        "任务已处于终态 Done"
+      ],
+      "state": "Done",
+      "task": "task/2026-12-28-csvfacts-pilot/T-03-repository-gates.md",
+      "task_id": "T-03-repository-gates",
+      "title": "T-03 固化外部仓本地门禁并复验编译和测试",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/03-local-gates.log"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 1,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [
+        "task/2026-12-28-csvfacts-pilot/T-02-implementation.md",
+        "task/2026-12-28-csvfacts-pilot/T-03-repository-gates.md"
+      ],
+      "dispatchable": false,
+      "display": "Done",
+      "reasons": [
+        "任务已处于终态 Done"
+      ],
+      "state": "Done",
+      "task": "task/2026-12-28-csvfacts-pilot/T-04-merge-verification.md",
+      "task_id": "T-04-merge-verification",
+      "title": "T-04 执行本地 agent-reviewed 合并并复验",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/04-merge-verification.log"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 1,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [
+        "task/2026-12-28-csvfacts-pilot/T-04-merge-verification.md"
+      ],
+      "dispatchable": false,
+      "display": "Done",
+      "reasons": [
+        "任务已处于终态 Done"
+      ],
+      "state": "Done",
+      "task": "task/2026-12-28-csvfacts-pilot/T-05-report.md",
+      "task_id": "T-05-report",
+      "title": "T-05 汇总可核对证据与限制",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/REPORT.md"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 0,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [],
+      "dispatchable": false,
+      "display": "Dropped",
+      "reasons": [
+        "任务已处于终态 Dropped"
+      ],
+      "state": "Dropped",
+      "task": "task/2026-12-28-csvfacts-pilot/T-90-write-conflict-probe.md",
+      "task_id": "T-90-write-conflict-probe",
+      "title": "T-90 负向探针：重叠写集不得并行领取",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/01-red-tests.log"
+      ]
+    },
+    {
+      "attempt": null,
+      "attempts": 0,
+      "blocked": false,
+      "blocker_reason": "",
+      "depends_on": [],
+      "dispatchable": false,
+      "display": "Dropped",
+      "reasons": [
+        "任务已处于终态 Dropped",
+        "未被任何可推进事务的 dispatch/continue 引用"
+      ],
+      "state": "Dropped",
+      "task": "task/2026-12-28-csvfacts-pilot/T-91-undispatched-probe.md",
+      "task_id": "T-91-undispatched-probe",
+      "title": "T-91 负向探针：未派发任务不可领取",
+      "transaction": "2026-12-28-csvfacts-pilot",
+      "write_set": [
+        "pilot/2026-12-28-csvfacts/98-undispatched-probe.log"
+      ]
+    }
+  ]
+}
