@@ -186,6 +186,7 @@ class TestCaseStateMirrorTests(unittest.TestCase):
     回归背景：运行时旧实现只改引用块，元信息表保留 Draft；A-6c/A-7 只看
     引用块，因而把未真正 Ready 的 TC 报成通过。字段校验从元信息表读阶段，
     单看 schema rc=0 同样发现不了这种漂移。
+    规则模板里的状态机说明表也有普通 `状态` 表头，它只是释义，不是镜像。
     """
 
     @classmethod
@@ -203,6 +204,9 @@ class TestCaseStateMirrorTests(unittest.TestCase):
     def test_aligned_ready_tc_has_no_state_defects(self) -> None:
         text = self._set_mirror(self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready"), "Ready")
 
+        self.assertIn("\n| 状态 | 含义 | 校验约束 |\n", text)
+        self.assertEqual(self.acc._metadata_status_values(text), ["Ready"])
+        self.assertEqual(self.acc._status_legend_defects(text), [])
         self.assertEqual(self.acc._state_defects(text, "Ready", require_meta=True), [])
         self.assertFalse(
             [
@@ -212,6 +216,33 @@ class TestCaseStateMirrorTests(unittest.TestCase):
             ],
             "两处都写 Ready 时不应再报状态缺陷",
         )
+
+    def test_only_whitespace_padded_bold_status_field_is_a_mirror(self) -> None:
+        raw = self.acc.active_fixture_files()[self.acc.TC_REL]
+        for label, replacement in (
+            ("around-field", "|\t **状态** \t| Draft |"),
+            ("inside-bold", "| ** 状态 ** | Draft |"),
+        ):
+            with self.subTest(case=label):
+                spaced = raw.replace("| **状态** | Draft |", replacement, 1)
+                self.assertEqual(self.acc._metadata_status_values(spaced), ["Draft"])
+                self.assertIn("| 状态 | 含义 | 校验约束 |", spaced)
+
+    def test_plain_status_fields_cannot_impersonate_a_mirror(self) -> None:
+        aligned = self._set_mirror(self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready"), "Ready")
+        plain_only = aligned.replace("| **状态** | Ready |", "| 状态 | Ready |", 1)
+
+        self.assertEqual(self.acc._metadata_status_values(plain_only), [])
+        defects = self.acc._state_defects(plain_only, "Ready", require_meta=True)
+        self.assertTrue(any("元信息表状态镜像缺失" in item for item in defects), defects)
+        self.assertFalse(any("镜像不唯一" in item for item in defects), defects)
+
+    def test_overwriting_plain_status_legend_is_detected_but_not_counted_as_mirror(self) -> None:
+        aligned = self._set_mirror(self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready"), "Ready")
+        corrupted = aligned.replace("| 状态 | 含义 | 校验约束 |", "| 状态 | Ready | 校验约束 |", 1)
+
+        self.assertEqual(self.acc._metadata_status_values(corrupted), ["Ready"])
+        self.assertTrue(any("说明表被改写" in item for item in self.acc._status_legend_defects(corrupted)))
 
     def test_ready_quote_with_stale_draft_mirror_is_rejected(self) -> None:
         text = self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready")
