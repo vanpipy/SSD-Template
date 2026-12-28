@@ -1,5 +1,7 @@
 # P2 csvfacts pilot evidence report
 
+> **Historical evidence (pre-P0).** This pilot ran at SSD `84ba48e`, when Plan was still an active specification layer. P0 later retired Plan and removed the normative `plan/2026-12-28-csvfacts/csvfacts.md`; the raw logs and readbacks below are preserved as observations from that earlier contract, not as current lifecycle guidance or a still-valid Plan artifact. Paths under `task/`, `transaction/`, and `.swarm/runtime/` below are pilot-time locations. The completed task definitions, transaction records, and raw event ledger are preserved byte-for-byte under `pilot/2026-12-28-csvfacts/historical-control/`; the live board is empty after migration.
+
 Pilot date: 2026-12-28 UTC (2026-12-29 +08:00). Outcome: **completed locally with recorded limitations**.
 
 This was a real execution against a separate repository, not a fixture inside SSD. The work was performed by the pilot Developer (`agent:developer`) under Coordinator delegation; the same agent authored the specifications and acted as local reviewer. `agent:lead` is a recorded delegated-acceptance actor, **not an independent reviewer or human approval**.
@@ -13,7 +15,7 @@ This was a real execution against a separate repository, not a fixture inside SS
   - Implementation, observed Green: `310c94cb03906a7b9898fda54e27779ebac4652e`.
   - Repository gates: `5cb687aa8b9c57d9355afab469db09cfb9c21090`.
   - Final external `main`: `f3f65b582307bb6dbe6c7581153941f6bcaf643a`, a local `--no-ff` merge with parents `ca961bd` and `5cb687a`. The merge message explicitly says local agent-reviewed integration, not a hosted PR, independent review, or human approval.
-- Specifications: [PRD](../../prd/2026-12-28/csvfacts.md), four-file [Tech Design](../../tech_design/2026-12-28-csvfacts/README.md), [Plan](../../plan/2026-12-28-csvfacts/csvfacts.md), and task definitions under `task/2026-12-28-csvfacts-pilot/`.
+- Specifications: [PRD](../../prd/2026-12-28/csvfacts.md), four-file [Tech Design](../../tech_design/2026-12-28-csvfacts/README.md), the pilot-time Plan (retired and removed by P0; no longer present), and the pilot-time task definitions now preserved under `historical-control/task-2026-12-28-csvfacts-pilot/`.
 - Runtime-owned records: `transaction/2026-12-28-csvfacts-pilot-01-in.md`, `transaction/2026-12-28-csvfacts-pilot-02-out.md`, and `.swarm/runtime/task-events.jsonl`; these were written through `ssdctl.sh`, not edited by hand.
 
 ## Actual execution and checks
