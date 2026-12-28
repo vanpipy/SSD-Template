@@ -190,6 +190,7 @@ PRD_REL = f"prd/{FIXTURE_DATE}/{FIXTURE_TOPIC}.md"
 TD_REL = f"tech_design/{FIXTURE_DATE}-{FIXTURE_TOPIC}"
 TD_README_REL = f"{TD_REL}/README.md"
 TC_REL = f"test_cases/{FIXTURE_DATE}/{FIXTURE_TOPIC}.md"
+TC_KEY_POINTS_REL = f"test_cases/{FIXTURE_DATE}/{FIXTURE_TOPIC}-key-points.md"
 TD_SUBFILES = ("apis.md", "ards.md", "data-model.md")
 ACTOR = "agent:acceptance-bot"
 DEFAULT_ACTOR = "agent:ssdctl"
@@ -359,7 +360,7 @@ def active_fixture_files() -> dict[str, str]:
 
 ## 要点伴生文件 (Key Points Companion)
 
-本样例不需要额外的要点伴生文件。
+本样例的要点见同目录下的验收样例要点伴生文件。
 
 ## 门禁清单 (Completion Gate)
 
@@ -372,6 +373,16 @@ def active_fixture_files() -> dict[str, str]:
 | 2099-01-01 | 建立验收样例。 |
 """
     files[TC_REL] = tc
+    files[TC_KEY_POINTS_REL] = """# 核心测试点: 验收样例
+
+## 业务背景
+
+自包含验收样例覆盖可选 Test Case 的显式状态推进。
+
+## 核心测试点
+
+- 引用块状态、元信息表状态镜像与字段校验保持一致。
+"""
     return files
 
 
@@ -617,10 +628,51 @@ def a5w_failed_write_is_atomic(cwd: Path) -> None:
 
 
 # ---------------------------------------------------------------- A-6 机器推进写路径
-def _ready_defects(text: str, layer_prefix: str) -> list[str]:
+_QUOTE_STATUS_PREFIX = "> **状态**: "
+
+
+def _metadata_status_values(text: str) -> list[str]:
+    """按字段契约读取元信息表中的全部状态镜像值（与 check-md-schema 的单元格规则一致）。"""
+    values: list[str] = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        fields = line.split("|")
+        key = fields[1].strip(" \t").replace("*", "") if len(fields) > 1 else ""
+        if key == "状态":
+            values.append(fields[2].strip(" \t") if len(fields) > 2 else "")
+    return values
+
+
+def _state_defects(text: str, expected: str, *, require_meta: bool) -> list[str]:
+    """核对状态引用块；Test Case 还必须让元信息表镜像与引用块一致。"""
     defects: list[str] = []
-    if "> **状态**: Ready" not in text.splitlines():
-        defects.append("状态不是 Ready")
+    quoted = [
+        line[len(_QUOTE_STATUS_PREFIX):]
+        for line in text.splitlines()
+        if line.startswith(_QUOTE_STATUS_PREFIX)
+    ]
+    if not quoted:
+        defects.append(f"引用块状态缺失（期望 {expected}）")
+    elif len(quoted) != 1:
+        defects.append(f"引用块状态不唯一（{len(quoted)} 行）")
+    elif quoted[0] != expected:
+        defects.append(f"引用块状态不是 {expected}（实际 {quoted[0]!r}）")
+    if require_meta:
+        mirrored = _metadata_status_values(text)
+        if not mirrored:
+            defects.append(f"元信息表状态镜像缺失（期望 {expected}）")
+        elif len(mirrored) != 1:
+            defects.append(f"元信息表状态镜像不唯一（{len(mirrored)} 行）")
+        elif mirrored[0] != expected:
+            defects.append(f"元信息表状态镜像不是 {expected}（实际 {mirrored[0]!r}）")
+        if quoted and mirrored and quoted[0] != mirrored[0]:
+            defects.append(f"引用块与元信息表状态不一致（{quoted[0]!r} != {mirrored[0]!r}）")
+    return defects
+
+
+def _ready_defects(text: str, layer_prefix: str) -> list[str]:
+    defects = _state_defects(text, "Ready", require_meta=layer_prefix == "TC")
     if "> **状态主体**: " + ACTOR not in text.splitlines():
         defects.append("状态主体不是验收 actor")
     if not re.search(rf"^> \*\*状态依据\*\*: criteria:{layer_prefix}-", text, flags=re.M):
@@ -737,6 +789,59 @@ def a6c_advance_tc(cwd: Path) -> None:
     )
 
 
+def a6d_deprecation_cascades_through_tc(cwd: Path) -> None:
+    """PRD 弃用级联 TD/TC：三份入口的状态与复审均落盘，TC 的两种状态表示一致。"""
+    materialize_active_fixtures(cwd)
+    basis = "external:acceptance-cascade"
+    rc, out = _advance(
+        cwd, PRD_REL, "--to", "Deprecated", "--actor", ACTOR, "--external", basis
+    )
+    defects = [] if rc == 0 and "已推进" in out else [f"advance rc={rc}: {out.strip()[:200]}"]
+    if rc == 0:
+        for label, rel, require_meta in (
+            ("PRD", PRD_REL, False),
+            ("TD", TD_README_REL, False),
+            ("TC", TC_REL, True),
+        ):
+            path = cwd / rel
+            if not path.is_file():
+                defects.append(f"{label}: 级联目标缺失 {rel}")
+                continue
+            text = path.read_text(encoding="utf-8")
+            lines = text.splitlines()
+            layer_defects = _state_defects(text, "Deprecated", require_meta=require_meta)
+            if f"> **状态主体**: {ACTOR}" not in lines:
+                layer_defects.append("状态主体不是验收 actor")
+            if f"> **状态依据**: {basis}" not in lines:
+                layer_defects.append(f"状态依据不是 {basis}")
+            if f"> **评审人**: {ACTOR}" not in lines:
+                layer_defects.append("评审人未写成机器 actor")
+            if not re.search(r"^> \*\*评审日期\*\*: \d{4}-\d{2}-\d{2}$", text, flags=re.M):
+                layer_defects.append("评审日期格式不符")
+            if "> **评审结论**: 通过" not in lines:
+                layer_defects.append("评审结论不是通过")
+            if "> **评审方式**: 外部事实" not in lines:
+                layer_defects.append("评审方式不是外部事实")
+            if "decision:" in text:
+                layer_defects.append("出现旧 decision 留痕")
+            defects.extend(f"{label}: {item}" for item in layer_defects)
+            schema_rc, schema_out = _schema(cwd, rel)
+            if schema_rc != 0:
+                defects.append(f"{label}: 级联后字段校验 rc={schema_rc}: {schema_out.strip()[:160]}")
+        for directory in ((cwd / PRD_REL).parent, cwd / TD_REL, (cwd / TC_REL).parent):
+            debris = _temp_write_debris(directory)
+            if debris:
+                defects.append(f"残留临时文件 {debris}")
+    ok = not defects
+    record(
+        "A-6d",
+        ok,
+        "PRD Draft→Deprecated 级联 TD/TC：三份入口均写入 Deprecated/复审，TC 镜像一致且字段校验通过"
+        if ok
+        else "弃用级联写路径异常: " + "; ".join(defects),
+    )
+
+
 # ---------------------------------------------------------------- A-7 人类署名回路
 def _with_human_review(text: str) -> str:
     for key, value in HUMAN_REVIEW.items():
@@ -780,12 +885,20 @@ def a7_human_loop(cwd: Path) -> None:
         text = entry.read_text(encoding="utf-8")
         lines = text.splitlines()
         kept = all(line in lines for line in expected)
-        status_ok = "> **状态**: Ready" in lines and f"> **状态主体**: {DEFAULT_ACTOR}" in lines
+        state_defects = _state_defects(text, "Ready", require_meta=label == "TC")
+        status_ok = not state_defects and f"> **状态主体**: {DEFAULT_ACTOR}" in lines
         no_shadow = "decision:" not in text
-        if not (rc == 0 and "已推进" in out and kept and status_ok and no_shadow):
-            bad.append(
-                f"{label}(rc={rc},人工复审原样={kept},状态/默认actor={status_ok},无旧留痕={no_shadow})"
-            )
+        schema_ok = label != "TC" or _schema(cwd, entry_rel)[0] == 0
+        if not (rc == 0 and "已推进" in out and kept and status_ok and no_shadow and schema_ok):
+            details = [
+                f"rc={rc}",
+                f"人工复审原样={kept}",
+                f"状态/默认actor={status_ok}",
+            ]
+            if state_defects:
+                details.append("状态缺陷=" + ";".join(state_defects))
+            details.extend((f"字段校验={schema_ok}", f"无旧留痕={no_shadow}"))
+            bad.append(f"{label}({','.join(details)})")
     if bad:
         record("A-7", False, "人类署名回路异常: " + "; ".join(bad))
     else:
@@ -1224,6 +1337,7 @@ def main() -> int:
                 ("A-6", a6_advance_writes_the_artifact),
                 ("A-6t", a6t_advance_td),
                 ("A-6c", a6c_advance_tc),
+                ("A-6d", a6d_deprecation_cascades_through_tc),
                 ("A-7", a7_human_loop),
                 ("A-8", a8_dispatch),
                 ("A-11", a11_stats),
