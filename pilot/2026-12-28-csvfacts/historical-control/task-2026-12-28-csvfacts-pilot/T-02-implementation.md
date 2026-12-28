@@ -14,3 +14,4 @@
 外部写域是 B 仓 src/csvfacts/、pyproject.toml、README.md。由同一执行者完成，不声称独立 QA。保留先前 oracle 纠错记录：多行引号字段的 record/line 断言以实际物理起始行为准。仅 stdlib，无网络。
 
 ---
+
