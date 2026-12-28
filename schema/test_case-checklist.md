@@ -39,7 +39,7 @@
 | GATE-TC-09 | 脚本项 | `scripts/check-md-schema.py` — 校验 Test Case 产物的必填段、元信息表、复审块与用例条目 | 机器 |
 | GATE-TC-10 | 脚本项 | `scripts/check-naming.py` — 校验仓内目录与文件的命名规范 | 机器 |
 | GATE-TC-11 | 脚本项 | `scripts/check-doc-links.py` — 校验文档内的链接指向仓内真实存在的目标 | 机器 |
-| GATE-TC-12 | 脚本项 | `scripts/sync-test-index.py --check` — 用例索引再生无待办（Layer 4 启用时） | 机器 |
+| GATE-TC-12 | 脚本项 | `scripts/sync-test-index.py --check` — 用例索引再生无待办（启用可选 Test Cases 时） | 机器 |
 
 ## 变更记录 (Change Log)
 

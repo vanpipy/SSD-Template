@@ -4,7 +4,7 @@ description: >-
   跑仓内判据与门禁, 输出统一报告 (v2.0)。判据与门禁一律经 scripts/ssdctl.py (gate / criteria / scan --check / verify),
   不再逐个手拼校验脚本。支持 v4/v3 双模式 TD + 可选层 (test_cases/ 关联矩阵/ deep/ 按存在与否条件启用)
   + 证据锚点人工抽查 (只报 ⚠, 不改退出码) + skill 目录自检 (skills-integrity.sh)。
-  Use when 完成 PRD / Tech Design / Plan 产出后, 需要验证是否符合判据; 或修改存量 spec 文件后, 需要确认无新违规。
+  Use when 完成 PRD / Tech Design 或可选独立测试用例后, 需要验证是否符合判据; 或修改存量 spec 文件后, 需要确认无新违规。
 ---
 
 # validate-spec
@@ -26,7 +26,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 ## When to Use
 
-- 完成 PRD / Tech Design / Plan 产出后，验证是否符合规范
+- 完成 PRD / Tech Design 或可选独立 Test Case 产出后，验证是否符合规范
 - 修改存量 spec 文件后，确认无新违规
 - 提交前，做最终验证
 - 想知道当前仓库 spec 健康度
@@ -56,7 +56,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 |------|--------|----------|
 | `ssdctl.py criteria <artifact>` | 单制品逐条判据（必填段 / 状态块 / 复审块 / 稳定 ID / 引用闭环 / 无占位符）| 容忍旧格式文件 |
 | `ssdctl.py gate` | 全仓门禁: 既有门禁脚本 + 判据引擎 + 派生数据再生 | 逐条记录退出码 |
-| `ssdctl.py scan --check` | 跨制品一致性检查（上游闸门 / 三件套原子性 / 字段自洽）| 只回读, 不落盘 |
+| `ssdctl.py scan --check` | 跨制品一致性检查（上游就绪 / 同时存在的同主题 PRD + TD 原子一致性 / 字段自洽）| 只回读, 不落盘 |
 | `ssdctl.py verify <artifact>` | 状态块与复审段自洽 | 只回读, 不写 |
 | `skills-integrity.sh` | `.agents/skills/` 目录一致性（front matter 键集合 / 悬空引用 / 代际口径 / 占位符 / 旧表述 / ssdctl 子命令名）| 只查 skill 目录, 不查 spec 产物 |
 
@@ -66,7 +66,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 | 可选层 | 启用条件 | 不存在时的行为 |
 |--------|----------|----------------|
-| Layer 4 测试用例 | `test_cases/` 目录存在 | 跳过 T9 / T11 / T12 用例相关检查 |
+| 可选独立测试用例 | `test_cases/` 目录存在 | 跳过用例相关检查；Test Case 不参与 PRD/TD 生命周期联动 |
 | PRD 关联矩阵 | 根 `README.md` 含「PRD关联矩阵」章节 | 跳过关系边检查 |
 | 理解层 `deep/` | `deep/` 目录存在 | **本 skill 完全不校验 `deep/` 内容**（见下）|
 | 实现基线 | 项目关联代码仓（AGENTS.md §1.1 登记了非 A 标识）且 TD 目录存在 | 0 代码仓项目跳过基线核对 |
@@ -221,20 +221,20 @@ git -C <仓库本地路径> show <短SHA>:<路径> | wc -l
 
 ## Troubleshooting
 
-### Q1：`ssdctl gate` 报"文件名应为 `{date}-{topic}.md`,实为 `{topic}.md`"
+### Q1：`advance --to Implemented` 被拒绝，但 PR 已经合并
 
-**症状**：Plan 文件名不带日期前缀
+**症状**：有真实合并事实，但 `advance --to Implemented` 被拒绝，报告缺少 `external:`、目标状态不合法，或同主题规格同伴阻断。
 
-**原因**：旧 Plan 文件命名（`{topic}.md`）不符合当前规范（`{date}-{topic}.md`）
+**原因**：`Implemented` 只凭对应外部事实。同主题 PRD 与 Tech Design 同时存在时成对原子推进，其中 `Draft` / `Deprecated` 的同伴会阻断，已是 `Implemented` 的同伴不改写；只有 PRD 而无同主题 TD 时，单独的 PRD 仍可推进，缺 TD 本身不是阻断。Test Case 独立，不参与规格联动。
 
-**排查**：
+**排查与处理**：
 ```bash
-ls plan/{date}-{topic}/
+bash scripts/ssdctl.sh scan --json
+bash scripts/ssdctl.sh verify <artifact>
 ```
-
-**处理**：
-- **新 Plan**：用 `{date}-{topic}.md` 命名
-- **旧 Plan**：脚本已做双模式容忍
+- 用真实合并引用补足 `--external <ref>`，不要编造 PR、提交或人工署名。
+- 同主题 PRD 与 TD 都在时，确认阻断确由同伴状态或缺失依据造成；按真实问题修订或补齐依据后重试，不要手改终态或只推进一份。若项目本来只有 PRD 而无同主题 TD，不要为了推进补造 TD，按该 PRD 的真实外部事实重试。
+- 已是 `Implemented` 的同伴无需重跑或重写；可选 Test Case 不随规格联动升级，它要自己的执行证据，也不是关闭授权事务的前置条件。
 
 ### Q2：`ssdctl gate` 报"缺少必填子文件"（tech_design）
 
@@ -257,12 +257,12 @@ ls plan/{date}-{topic}/
 
 ### Q4：`ssdctl gate` 报"引用 KD-N 但不存在"
 
-**症状**：Plan 引用 KD-3，但 TD 的决策文件里没有 `## KD-3:`
+**症状**：规格或关联说明引用 KD-3，但 TD 的决策文件里没有 `## KD-3:`
 
 **处理**（按 TD 代际定位文件）:
 1. v4（默认）→ 在 `tech_design/{date}-{topic}/ards.md` 补 `## KD-3: {name}` 段
 2. v3 存量 → 在 `tech_design/{date}-{topic}/decisions.md` 补 `## KD-3: {name}` 段
-3. 或从 Plan 删除 KD-3 引用
+3. 若引用本就错误，从引用方规格中删除或改正 KD-3，不补造无关决策
 
 > 判定代际: 目录内有 `ards.md` 或 `apis.md` → v4; 否则 → v3 存量。
 
@@ -311,13 +311,13 @@ sed -n '/^### 1\.1/,/^### 1\.2/p' AGENTS.md
 User: 校验整个仓库的 spec 规范
 Agent: phase: running
 Agent: === ssdctl.sh gate ===
-Agent: ✓ 8 个仓内门禁全部通过 (exit 0)
-Agent: ✓ 判据: 制品 / 跨层 / 仓库 三组全部通过 (0 阻断失败 / 0 警告)
+Agent: ✓ 仓内门禁全部通过 (exit 0)
+Agent: ✓ 判据: 制品 / 跨制品 / 仓库 三组全部通过 (0 阻断失败 / 0 警告)
 Agent: ✓ 制品自洽性: 0 处不自洽
 Agent: === ssdctl.sh scan --check ===
 Agent: ✓ 调度一致性: 派生索引与状态块一致
 Agent: phase: integrity
-Agent: ✓ skills-integrity.sh: 8 个规格 skill 的 front matter 与引用一致
+Agent: ✓ skills-integrity.sh: 已发现规格 skill 的 front matter 与引用一致
 Agent: phase: spot-checking
 Agent: 抽查 tech_design/2026-07-03-login/README.md 现状结论 2 条
 Agent: ✓ B@a1b2c3d:src/service.ts#L42 锚点可解析
@@ -329,23 +329,23 @@ Agent: ✅ 所有新文件符合规范 (锚点 ⚠ 1 条, 不影响判定)
 ### Violation
 
 ```
-User: 校验 plan/2026-07-03-login/login.md
+User: 校验 prd/2026-07-03/login.md
 Agent: phase: running
-Agent: ✗ ssdctl gate: 缺 V-1 验证用例
+Agent: ✗ ssdctl gate: prd/2026-07-03/login.md 缺少必填段「目标」
 Agent: phase: reporting
 Agent: ## Validate-Spec Report
 Agent: ### 违规清单
-Agent: - plan/2026-07-03-login/login.md 缺少 `### V-1:`(验证用例)
+Agent: - prd/2026-07-03/login.md 缺少必填段 `## 目标`
 Agent: ### 下一步
-Agent: 在 `## 验证用例` 段补 `### V-1: {场景名}`
+Agent: 按 PRD 模板补写真实目标，不改判据绕过，再重跑 `ssdctl gate` 与 `criteria`
 ```
 
 ### Optional Layers Disabled (默认形态)
 
 ```
 User: 校验整个仓库的 spec 规范
-Agent: ✓ ssdctl gate: 8 个仓内门禁全部通过 (exit 0)
-Agent: ✓ 命名与层结构: 制品 0 个 (可选层未启用, 跳过)
+Agent: ✓ ssdctl gate: 仓内门禁全部通过 (exit 0)
+Agent: ✓ 命名与层结构: 必填制品 0 个，可选测试用例未启用, 跳过
 Agent: ✓ 追溯: 0 项全部通过
 Agent: ### 可选层状态
 Agent: | test_cases/ | ○ 未启用 | 目录不存在则跳过 |
@@ -370,7 +370,7 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 
 - `.agents/skills/to-prd/SKILL.md`：原始需求 → PRD（产生新文件）
 - `.agents/skills/to-tech-design/SKILL.md`：PRD → Tech Design（产生新目录）
-- `.agents/skills/to-plan/SKILL.md`：Tech Design → Plan（产生新文件）
+- `.agents/skills/to-test-cases/SKILL.md`：可选地产生独立于两层规格生命周期的测试用例
 - `.agents/skills/to-deep-understand/SKILL.md`：可选理解层（`deep/`），**不走本 skill 校验**
 
 ## Cross-References

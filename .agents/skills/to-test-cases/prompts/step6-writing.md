@@ -26,8 +26,8 @@ test_cases/
 
 - 元信息 7 必填行：主题 / 业务产品 / 目标平台 / 来源 / 生成日期 / 状态 / 用例总数
 - 来源方向 = 上游 **PRD + Tech Design**：优先 `prd/{date}/{topic}.md` 与 `tech_design/{date}-{topic}/`（反引号 + 仓库根路径，追溯判据校验上游引用存在性）
-- 已建立配对的 Plan 记入可选 `Plan` 行（本文档作为其参考比照对象）
-- 状态枚举与三件套统一：**Draft / Ready / Implemented / Deprecated**（新生成 = Draft）
+- 可选行只包括来源 Tech Design 与最后更新；不写旧来源字段，也不把本用例的生成登记成任务或规格的状态变化
+- 状态枚举与规格统一：**Draft / Ready / Implemented / Deprecated**（新生成 = Draft，独立维护，不随 PRD/TD 成对推进）
 
 ## 索引维护（强制，机器再生成）
 

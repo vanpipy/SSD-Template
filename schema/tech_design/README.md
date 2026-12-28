@@ -10,7 +10,7 @@
 
 > **状态取值**: 只能是 `Draft` / `Ready` / `Implemented` / `Deprecated` 四者之一, 不得自造状态名。
 > **主体口径**: `agent:<id>` = 机器写入, `human:<handle>` = 人工写入。**agent 不得填 `human:` 前缀、不得代填人名**(INV-3);`--actor` 只接受 `agent:<id>`,**机器不代填人名**。**已知代价**:机器只能证明「人工署名写在本制品的 `## 复审 (Review)` 段内、形态合法、机器没有代填」,**无法证明**「确系本人所写」(实施契约 §5.2 / §6.3)。
-> **状态推进**: agent 按 `schema/criteria.json` 的判据推进 —— 判据全绿即可由机器代写 `Ready`;`Implemented` 需外部事实依据(`external:`, 如外部代码仓 PR merged), 且 PRD / Tech Design / Plan 三件套**必须同时**回写;**人可通过 `bash scripts/ssdctl.sh transaction append --direction in` 写入外部输入,或在本制品的 `## 复审 (Review)` 段写署名,然后跑同一条 `bash scripts/ssdctl.sh advance` 推进 —— 人与 agent 走同一条流水线**;上游转 `Deprecated` 时, 引用本 TD 的 Plan / Test Case 一并 `Deprecated`。
+> **状态推进**: agent 按 `schema/criteria.json` 的判据推进 —— 判据全绿即可由机器代写 `Ready`;`Implemented` 只凭对应交付物的外部事实依据(`external:`, 如外部代码仓 PR merged)。同主题 PRD 与 Tech Design 同时存在时，对其中尚未 `Implemented` 的规格成对原子推进：不得只改 TD 一份，已是 `Implemented` 的 PRD 同伴不改写，`Draft` / `Deprecated` 的 PRD 同伴阻断推进。只有 PRD 而无同主题 TD 时，单独的 PRD 可推进，不要求先补建本 TD。可选 Test Case 独立，不参与联动。**人可通过 `bash scripts/ssdctl.sh transaction append --direction in` 写入外部输入,或在本制品的 `## 复审 (Review)` 段写署名,然后跑同一条 `bash scripts/ssdctl.sh advance` 推进 —— 人与 agent 走同一条流水线**;上游转 `Deprecated` 时, 引用本 TD 且仍存续的可选 Test Case 一并 `Deprecated`。
 > **依据形式**: `criteria:<id>[,{id}…]` = 判据 id 列表, `external:<ref>` = 外部事实。人工介入的载体是本文 `## 复审 (Review)` 段的 `评审人` / `评审方式`,**不写进 `状态依据`**。**状态块 4 行都要写** —— `Draft` 态写当次生成的 `状态主体` / `状态时间` / `状态依据`;升 `Ready` / `Implemented` 时后三行必填且非空。
 > **复审块 (4 行, 机器校验)**: `评审人` / `评审日期` / `评审结论` / `评审方式` 4 行都要写(`Draft` 态值可留空, 升 `Ready` 前 4 行必填非空)。取值: 评审人 = `agent:<id>` | 裸 handle(人工), 评审日期 = `YYYY-MM-DD`, 评审结论 = 通过 | 有条件通过 | 需返工, 评审方式 = 自动判据 | 人工介入 | 外部事实。`评审人` 为 `agent:*` 时 `评审方式` 不得为 `人工介入`。
 > **状态口径**: 本 README 的状态块是**本 TD 目录的唯一状态源**, 子文件 (ards.md / apis.md / data-model.md) 的状态行跟随本文件。
@@ -91,7 +91,7 @@
 
 ## 场景映射 (Scenario Mapping)
 
-> ⚠️ **完整性原则**: PRD 中每个 Given/When/Then 场景 (含 **But** 分支) **必须**出现在本表中, 漏掉会导致 Plan 验证用例不完整。
+> ⚠️ **完整性原则**: PRD 中每个 Given/When/Then 场景 (含 **But** 分支) **必须**出现在本表中；漏掉会使下游验证用例 `V-n` 遗漏应验证的行为。
 > 表格固定 6 列 (PRD 场景 / 步骤 / 动作 / 组件 / 数据模型 / 时序图), 校验脚本按列数计数。
 > **PRD 场景列写上游场景的稳定 ID `S-n`**(与 `prd/{date}/{topic}.md` 的场景标题一致), 不写序号或自然语言标题。
 
@@ -154,12 +154,12 @@
 
 ## 关联验证用例 (V-{n})
 
-> **预分配注记**: 本表 V 编号在 TD 阶段预分配, to-plan 产出 Plan 后**必须对账回填** (编号漂移 / 重排时以 Plan 为准)。
+> **验证用例要实际执行**: `V-n` 在 TD 内定义并保持本表内唯一，不再由下游转抄或回填。每行写明要验证的行为、覆盖的 PRD 场景与可观察结果；任务从已就绪规格提炼时，必须把适用的 `V-n` 纳入要实际执行并提交证据的完成条件，由执行者在外部代码仓或约定环境运行对应检查，提交命令、结果与证据位置。`Ready` 或本表存在只说明验证期望已定义，不代表运行通过；不手写 Pass / 实跑日期回本表，结果以任务 submit / accept 的 `evidence` 为准。
 
-| V 编号 | 验证点 | 对应 PRD 场景/But | Plan 落点 |
-|--------|--------|-------------------|-----------|
-| V-1 | [验证点] | [场景 n / But-x] | Plan `### V-1:` |
-| V-2 | [验证点] | [场景 n] | Plan `### V-2:` |
+| V 编号 | 验证点（可观察结果） | 对应 PRD 场景/But | 执行与证据要求 |
+|--------|----------------------|-------------------|----------------|
+| V-1 | [要验证的行为与具体结果] | [S-n / But-x] | [授权任务实际运行的检查、环境、应提交的证据] |
+| V-2 | [要验证的行为与具体结果] | [S-n] | [授权任务实际运行的检查、环境、应提交的证据] |
 
 ---
 
@@ -181,7 +181,7 @@
 > 本段是**机器必填段**。四行(`评审人` / `评审日期` / `评审结论` / `评审方式`)是**评审签署**载体 —— `Draft` 阶段清空, 升 `Ready` 前由 agent 按 `schema/criteria.json` 的判据填写真值并翻转状态。
 > `评审人` 取值: `agent:<id>` = 机器签署, 裸 handle = 人工签署。**agent 不得填 `human:` 前缀、不得代填人名**(INV-3)。
 > `评审方式` 取值: `自动判据` / `人工介入` / `外部事实`;`评审人` 为 `agent:*` 时 `评审方式` 不得为 `人工介入`。
-> Tech Design 的 `Implemented` 需外部事实依据(外部代码仓 PR merged), 且 PRD / Tech Design / Plan 三件套必须同时回写。
+> Tech Design 的 `Implemented` 需对应交付物的外部事实依据(外部代码仓 PR merged)。同主题 PRD 与本 TD 同时存在时，对其中尚未 `Implemented` 的规格成对原子推进，不得只改本 TD；已是 `Implemented` 的 PRD 同伴不改写，`Draft` / `Deprecated` 的 PRD 同伴阻断推进。没有同主题 TD 时仍允许单独的 PRD 推进；可选 Test Case 不参与联动。V 用例通过与否必须来自实际执行证据，不因状态推进或复审署名而视为已运行。
 
 > **评审人**: agent:{id} | {github-handle}
 > **评审日期**: {YYYY-MM-DD}

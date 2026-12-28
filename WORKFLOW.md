@@ -20,7 +20,7 @@
 
 ### 1.2 仓库与非职责
 
-- 本仓是**规格与计划仓库**，不写业务代码，不执行代码仓的 TDD / CI / 发布。
+- 本仓是**规格仓库**，保存 PRD、Tech Design 与可选测试用例及过程契约，不写业务代码，不执行代码仓的 TDD / CI / 发布。
 - 仓内不启动或续跑 Worker，不常驻轮询，不做看板 / Tracker CRUD，不提供权限沙箱。
 - DSH 是当前执行示例，不是流程依赖；宿主可以替换，过程真源不变。
 
@@ -46,14 +46,13 @@
 | 任务定义（非层） | `task/{transaction-id}/T-{名称}.md` | 工作目的、输入输出、完成条件、依赖、写集 | 派发前按需 |
 | Layer 1 | `prd/{YYYY-MM-DD}/{topic}.md` | PRD | 开启 |
 | Layer 2 | `tech_design/{YYYY-MM-DD}-{topic}/` | Tech Design | 开启 |
-| Layer 3 | `plan/{YYYY-MM-DD}-{topic}/{topic}.md` | Plan | 开启 |
-| Layer 4（可选） | `test_cases/{YYYY-MM-DD}/{topic}.md` | 黑盒用例（`-smoke` / `-key-points` 可伴生） | 关闭 |
+| 可选独立制品 | `test_cases/{YYYY-MM-DD}/{topic}.md` | 黑盒用例（`-smoke` / `-key-points` 可伴生） | 关闭 |
 
 - `transaction/` 与 `task/` 都不是规格层，不计入规格状态轴或 README 的层统计。
-- `topic` 只允许小写字母、数字和中划线：`^[a-z0-9]+(-[a-z0-9]+)*$`。Tech Design 和 Plan 目录必须带日期前缀；层根只允许 `README.md` 与 `_index.md`。
+- `topic` 只允许小写字母、数字和中划线：`^[a-z0-9]+(-[a-z0-9]+)*$`。Tech Design 目录必须带日期前缀；层根只允许 `README.md` 与 `_index.md`。规格只有 PRD、Tech Design 两层，不存在第三层生命周期规格或固定目录。
 - Tech Design 默认 **v4**：`README.md`、`ards.md`、`apis.md`、`data-model.md`。v3 六子文件仅存量或显式 opt-in。
-- 可选层、可选文件不存在即跳过；项目启用了相应能力时才承担其校验与维护义务。
-- 多仓项目在 AGENTS.md §1.1 登记仓库；跨仓引用写 `{标识}/{路径}`；Plan 的 Change 按仓分组，验证用例按业务场景聚合。具体格式以 AGENTS.md §1 为准。
+- 可选制品、可选文件不存在即跳过；项目启用了相应能力时才承担其校验与维护义务。`test_cases/` 不是必填规格，其状态也不从其他规格状态派生。
+- 多仓项目在 AGENTS.md §1.1 登记仓库；跨仓引用写 `{标识}/{路径}`。具体格式以 AGENTS.md §1 为准；实现任务和验收证据归实际执行的任务与外部工程系统，不回写到规格目录充当进度表。
 
 **事务（transaction）** 是一次外部输入的往返记录。`in` 来自外部（`request` / `feedback` / `withdraw`），`out` 来自系统（`reply` / `need-info` / `dispatch` / `continue` / `close`）。两侧共用自然数序号，可以跳号，不要求成对；回复关系显式写 `回复`。记录只追加、不改写，第一条必须是 `in/request` 或 `in/feedback`。状态只从最新记录推导：
 
@@ -72,27 +71,28 @@
 ## 3. 工作流与 skills
 
 ```text
-外部输入 → transaction(in) → 规格生产 PRD → Tech Design → Plan → Ready
-        → task 定义 → transaction(out/dispatch 或 continue)
+外部输入 → transaction(in) → 规格生产 PRD → Tech Design → Ready
+        → task 定义（从授权事务与已就绪规格提炼）→ transaction(out/dispatch 或 continue)
         → 执行者 claim → 实现 / 验证 → submit → 审查 accept / reject
-        → 人工合并 PR → 外部事实 → 规格 Implemented；事务显式 close
+        → 人工合并 PR → 外部事实 → 同主题规格进入 Implemented（PRD 与 TD 同时存在时成对原子推进）；事务显式 close
 ```
 
-1. **规格生产**：用仓内 `to-prd`、`to-tech-design`、`to-plan` 依次产出 `Draft`。每层经校验后，由 `ssdctl advance` 按 `blocking:true` 判据推进到 `Ready`。Plan 仍规划 Change、策略、验证与完成判据；它是任务定义的来源，不再自带任务状态表。
-2. **任务与授权**：在 `task/{transaction-id}/` 写任务定义，再用事务 `out/dispatch` 或 `out/continue` 引用。外部输入不能直接授权任务；没有可推进事务引用的任务只是提案。
-3. **验证**：交互式 agent 首选 `validate-spec` skill；自主流水线和 CI 可以直接调用 `ssdctl`。判据未过、上游未就绪或 Plan 仍是 `Draft` 时，执行层不得绕过。
+1. **规格生产**：用仓内 `to-prd`、`to-tech-design` 依次产出 `Draft`。PRD 与 TD 是规格；各自经校验后，由 `ssdctl advance` 按 `blocking:true` 判据推进到 `Ready`。TD 可以声明关联验证用例 `V-n` 作为验证期望，但规格文本或勾选不替代执行。
+2. **任务与授权**：在 `task/{transaction-id}/` 写任务定义，从该事务的目的、范围和已就绪规格的输入提炼要交付的行为、完成条件与证据要求，再用 `out/dispatch` 或 `out/continue` 引用。外部输入不能直接授权任务；没有可推进事务引用的任务只是提案。任务不依赖旧工作分解条目，也不复制第二套需求。
+3. **验证**：交互式 agent 首选 `validate-spec` skill；自主流水线和 CI 可以直接调用 `ssdctl`。判据未过、上游未就绪或规格仍是 `Draft` 时，执行层不得绕过；V 验证用例必须由实际执行产生可核查的结果，不能用静态勾选、计划或总结充当运行证据。
 4. **实现与验收**：执行者 `claim`（开始尝试）→ `submit`（提交证据）→ 有权限的审查者 `accept`（任务 `Done`）或 `reject`（失败尝试结束、任务仍 `Open`，可再次认领）。`abandon` 放弃未提交尝试；`drop` 丢弃 `Open` 任务并取消未结束尝试；`block` / `unblock` 记录外部阻塞而不改变任务生命周期。
-5. **交付闭环**：实现只在外部代码仓的独立分支 / Worktree 进行；0 代码仓项目的规格停留在 `Ready`。任务 `Done` 只表示工作成果被验收，不代表 PR 合并、事务关闭或规格 `Implemented`。人工合并后凭外部事实推进规格；关闭事务由系统另行 `close`。
+5. **交付闭环**：实现只在外部代码仓的独立分支 / Worktree 进行；0 代码仓项目的规格停留在 `Ready`。任务 `Done` 只表示工作成果被验收，不代表 PR 合并、事务关闭或规格 `Implemented`。人工合并后凭外部事实推进 `Implemented`：同主题 PRD 与 Tech Design 同时存在时，对其中尚未 `Implemented` 的规格成对、原子推进，已是 `Implemented` 的同伴不改写，同伴为 `Draft` / `Deprecated` 时阻断；没有同主题 TD 时，单独的 PRD 仍可推进。可选 Test Case 独立，不参与联动。关闭事务由系统另行 `close`。
 
-skill 随仓分发，位于 `.agents/skills/<name>/SKILL.md`。支持自动发现的宿主直接读取；skill 负责产出方法；状态推进、任务事件与门禁以 `ssdctl` 为准。Layer 4 生命周期独立于三件套。
+skill 随仓分发，位于 `.agents/skills/<name>/SKILL.md`。支持自动发现的宿主直接读取；skill 负责产出方法；状态推进、任务事件与门禁以 `ssdctl` 为准。`test_cases/` 是可选的独立制品，其生命周期不隶属 PRD/TD，也不依赖其他规格层。
 
 ## 4. 内容约束与追溯
 
 - **格式服从 schema**：标题、段名和占位符按模板填写；除 schema 明确允许的占位或 `{标识}/{路径}` 外不留下模板占位。未经明确要求不改 `schema/**`。
-- **标识封闭**：PRD 的需求用规定的 `FR` / `SYS` / `MOD` 标识；Tech Design 的 `KD` 来自 `ards.md`（v3 为 `decisions.md`）；`V` 用例必须在引用它的同一文件定义。Plan 的每个 Change 必须引用 `KD` 与 `V`，不得悬空。
+- **标识封闭**：PRD 的需求用规定的 `AC` / `S` 标识；Tech Design 的 `KD` 来自 `ards.md`（v3 为 `decisions.md`）；`V-n` 验证用例在 TD README 的「关联验证用例」中声明，引用不得悬空。可选 Test Case 的 `TC` 标识在各自用例集定义，不冒充 TD 的 `V-n`。
 - **场景不漏**：Tech Design 的场景映射覆盖 PRD 全部 Given / When / Then，包含反向场景 `But`；PRD 的量化目标写成可验证指标，不用“较快”“合理”等主观描述代替。
-- **Plan 只写策略与约束**：不贴完整实现代码；文件级写集、依赖、验证与完成判据使用 `schema/plan.md` 声明的字段。任务定义从 Plan 提炼要交付的工作，不复制第二套需求。
-- **文档引用用相对路径**：Tech Design 引用 PRD 写 `../../prd/{date}/{topic}.md`；Plan 按需引用 `../../tech_design/{date}-{topic}/` 或 PRD。跨仓路径必须带仓库标识与仓内顶层目录，不在 A 仓引用 `src/` 等未知代码目录。
+- **验证用例要实际执行**：TD 的 `V-n` 写明要验证的行为与可观察结果；执行任务在外部代码仓或约定环境中实际运行对应检查，并把命令、结果、证据位置写入任务提交 / 验收事件。未执行的用例只能标为待验证，不能声称通过；执行结果不手写回规格的进度表，也不把 TD 的状态改成 `Implemented` 来代替 V 运行证据。
+- **任务只写交付定义**：不贴完整实现代码；目的、输入、产出、完成条件、依赖与写集按 `schema/task.md` 声明。规格定义期望，任务定义本次要交付的工作，实际实现与工程证据留在外部代码仓和任务事件账本。
+- **文档引用用相对路径**：Tech Design 引用 PRD 写 `../../prd/{date}/{topic}.md`；PRD 关联未来 TD 时写 `tech_design/{date}-{topic}/`。跨仓路径必须带仓库标识与仓内顶层目录，不在 A 仓引用 `src/` 等未知代码目录。
 - **现状断言要证据**：代码仓现状结论按 AGENTS.md §1.7 写 `{仓库标识}@{短SHA}:{路径}#L{行号}`；设计意图与未来计划不需要。0 代码仓项目引用仓内文档路径。
 
 ## 5. 规格状态与复审
@@ -103,10 +103,10 @@ skill 随仓分发，位于 `.agents/skills/<name>/SKILL.md`。支持自动发�
 |---|---|---|
 | `Draft` | 产出文件通过该层校验；后三行可缺省 | 产出者写文件本身，不是 `advance` |
 | `Ready` | 全部 `blocking:true` 判据通过且上游就绪；失败的非阻断项在复审段具名 | `criteria:` |
-| `Implemented` | PR merged 等外部事实齐备；PRD / Tech Design / Plan 三件套**同时**进入 | `external:` |
-| `Deprecated` | 外部废弃事实齐备；被引用的下游 TD / Plan / Test Case 级联 | 仅 `external:`，不得写 `criteria:` |
+| `Implemented` | 对应交付物的 PR merged 或其他可核查外部事实齐备。同主题 PRD 与 Tech Design 同时存在时，对其中尚未 `Implemented` 的规格成对原子推进，不得只改其中一份，已 `Implemented` 的同伴不改写；同伴为 `Draft` / `Deprecated` 时阻断推进；只有 PRD 而无同主题 TD 时不要求补建，可按外部事实单独推进该 PRD；可选 Test Case 不参与联动 | `external:` |
+| `Deprecated` | 外部废弃事实齐备；引用该制品且仍存续的下游 TD / Test Case 按契约级联，不存在的可选制品不要求补建 | 仅 `external:`，不得写 `criteria:` |
 
-**状态推进只走 `advance`（见 AGENTS.md §3.6）**，`--to` 不含 `Draft`。agent 的权限天花板是 `Ready`；`Implemented` 只依据外部事实。人工接入只有两种形态：用 `transaction append --direction in` **写入外部输入**（需求、反馈或撤回），或在制品的 `## 复审 (Review)` 段署名，然后跑**同一条** `advance`。没有实时交互通道。
+**状态推进只走 `advance`（见 AGENTS.md §3.6）**，`--to` 不含 `Draft`。agent 的权限天花板是 `Ready`；`Implemented` 只依据外部事实。同主题 PRD 与 Tech Design 同时存在时成对原子推进，已是 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 的同伴阻断推进；只有 PRD 而无同主题 TD 时，单独 PRD 仍可进入 `Implemented`。Test Case 的独立生命周期不随规格对联动。人工接入只有两种形态：用 `transaction append --direction in` **写入外部输入**（需求、反馈或撤回），或在制品的 `## 复审 (Review)` 段署名，然后跑**同一条** `advance`。没有实时交互通道。
 
 状态块由机器代写；agent 产出 `Draft` 时写状态块 4 行（后三行可省）：
 
@@ -149,7 +149,7 @@ skill 随仓分发，位于 `.agents/skills/<name>/SKILL.md`。支持自动发�
 - `gate` 聚合全部强制门禁、仓库层判据与制品判据自洽检查；脚本清单见 `scripts/README.md` §4 与 `GATE_SCRIPTS`。`scan --check` 负责跨制品一致性。`check-transactions.py` 校验事务记录、`check-tasks.py` 校验任务定义与事件回放；两者都已包含在 `gate` 中。
 - 产出或改稿后跑 `gate` / `validate-spec`；提交前跑 `gate`、`scan --check`、完整测试。CI 必须检查门禁输出非空且无失败哨兵，不能把“没有输出”当作通过。
 - exit `1` 修制品、补证据或修正真实问题，不得改门禁、删判据、伪造输出绕过。exit `2` 修命令或环境。报告门禁失败必须保留原始失败信息与退出码。
-- 可选层目录不存在即跳过；目录存在但没有制品是 warning 且 exit `0`；整仓没有任何必填制品违规。下游可暂缺，有下游无上游违规。
+- 可选制品目录不存在即跳过；目录存在但没有制品是 warning 且 exit `0`；整仓没有任何必填制品违规。下游可暂缺，有下游无上游违规；已移除的历史计划目录不再作为规格输入。
 - `sync-stats.py` 从制品状态块再生 README 统计；`sync-stats.py --check` 由 CI 核对漂移。用例索引由 `sync-test-index.py` 再生；实现基线在有登记代码仓时检查。派生区块禁止手改。
 - 结构或追溯合规不等于 `Ready`；能否推进只看 `schema/criteria.json` 与 `advance`。
 
@@ -216,7 +216,7 @@ DSH Coordinator 是执行入口和用户接口。它消费 `scan`、`transaction
 
 协作纪律：
 
-- **R-1 制品路径唯一**：需求真源是 PRD / TD / Plan 与任务定义的 `输入`、`来源`；不得从标题、聊天或任务板补齐需求。缺信息就报告。
+- **R-1 制品路径唯一**：需求真源是 PRD / TD 与任务定义的 `输入`、`来源`（启用时可加入独立 Test Case）；不得从标题、聊天或任务板补齐需求。缺信息就报告。
 - **R-2 只派可派项**：只有扫描为 `dispatchable=true` 的规格或任务可派；汇报与机器回读冲突时以回读为准。
 - **R-3 状态只由机器写**：规格状态由 `advance`，任务状态由账本事件回放；复审块、事件账本不得手改，外部状态面只能触发尝试。
 - **R-4 人类决定留在事务与制品**：外部输入先写成事务 `in`；制品决定署名于复审段，然后跑同一条 `advance`；不存在独立决定通道。
@@ -230,7 +230,7 @@ DSH Coordinator 是执行入口和用户接口。它消费 `scan`、`transaction
 
 1. 实现进入外部代码仓的独立分支 / Worktree；真实 TDD、测试、Lint、CI、代码审查和合并由该仓的 `AGENTS.md` 与工程系统执行。宿主负责隔离工作区；`ssdctl` 不提供隔离。
 2. 每个任务留下认领 attempt、提交 / 验收证据及明确结果；Coordinator 核验候选 SHA 与证据，Auditor 在独立会话复核，实现者不替自己验收。
-3. 人工审查并合并 PR 后，以 PR URL、合并提交等**外部事实**为准，再经 `advance --external` 推进规格；三件套的 `Implemented` 遵守同一原子规则并用 `verify` 回读。PR 未合并不得凭 agent 宣告进入终态。
+3. 人工审查并合并 PR 后，以 PR URL、合并提交等**外部事实**为准，再经 `advance --external` 推进 `Implemented`，并用 `verify` 回读：同主题 PRD + TD 都在时成对原子推进，已 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 同伴阻断；只有 PRD 而无同主题 TD 时允许单独推进该 PRD。PR 未合并不得凭 agent 宣告进入终态；V 通过与否以实际执行证据判定，不以状态写入代替运行。Test Case 若启用，其状态按独立生命周期和自身证据处理。
 4. 事务的 `out/close` 由系统显式写入；它只依据任务已终态等仓内事实，不替代 PR 合并或规格状态推进。
 
 **代码已合并**的权威是 Git / PR 事实；**规格状态**的权威是状态块与复审段；**事务状态**的权威是最新记录及派生；**任务状态**的权威是任务定义 + 事件账本回放；**任务可派**的权威是 `task scan --json`。聊天、任务板、CI 绿勾或无证据摘要都不能替代它们。
@@ -239,7 +239,7 @@ DSH Coordinator 是执行入口和用户接口。它消费 `scan`、`transaction
 
 ### 9.1 已实现的契约能力与已知缺口
 
-仓内已实现：分层规格与机器判据、规格状态机、确定性资格、事务追加与五态派生、`task` 任务定义校验、事务授权、append-only 任务事件账本、`claim` / `submit` / `accept` / `reject` / `abandon` / `drop` / `block` / `unblock`、写集冲突检查、停滞提醒与确定性 `brief`。
+仓内已实现：PRD/TD 规格与机器判据、规格状态机、确定性资格、事务追加与五态派生、`task` 任务定义校验、事务授权、append-only 任务事件账本、`claim` / `submit` / `accept` / `reject` / `abandon` / `drop` / `block` / `unblock`、写集冲突检查、停滞提醒与确定性 `brief`。具体脚本与当前启用范围以 [scripts/README.md](scripts/README.md) 和运行时输出为准。
 
 仍不在仓内或不能保证：
 
@@ -247,17 +247,17 @@ DSH Coordinator 是执行入口和用户接口。它消费 `scan`、`transaction
 - 写集检查是保守的声明级比较，不是文件系统隔离；共享工作区无法可靠归属实际改动到某条 lane，并行任务需独立 worktree 与最小权限。
 - 验收是事件与证据记录，不自动运行测试、CI 或验证外部事实；`accept` 的正确性依赖有权限的验收者。`task verify` 只报告回放与停滞问题，不催办。
 - 事件账本追加是单机文件锁 + `O_APPEND`，不是跨主机事务或权限沙箱；没有自动 Worker 启动、续跑、看板同步或发布。
-- 模板仓只有示例规格，不能单独证明端到端软件工厂闭环。
+- 模板仓不附带业务实现，规格模板与静态校验不能单独证明端到端软件工厂闭环；V 用例是否真的执行、代码是否合并只能由任务证据与外部工程事实证明。
 
 ### 9.2 最小可验证 Pilot
 
 选一个真实外部代码仓和一条真实需求，验证 A → B → C：
 
-- **A 规格生产**：产出 PRD → 四文件 Tech Design → Plan；`gate`、`scan --check` 通过，Plan 到 `Ready`。
+- **A 规格生产**：产出 PRD → 四文件 Tech Design；`gate`、`scan --check` 通过，PRD 与 TD 分别满足判据到 `Ready`。
 - **B DSH 执行**：外部输入经 `transaction` 记录，任务定义写入 `task/` 并经 `dispatch` 授权；Coordinator 取 `task scan` 可派项、`brief` 派工；每个任务留下尝试与证据，`accept` 后 `Done`。
-- **C 工程交付**：改动进入外部代码仓独立分支，TDD 与 CI 通过，人工审查合并；随后以 PR / 合并事实推进规格 `Implemented`，事务显式 `close` 并用 `verify`、`task verify`、`transaction scan` 回读一致。
+- **C 工程交付**：改动进入外部代码仓独立分支，TDD 与 CI 通过，TD 的 V 用例实际执行并留下可核查结果，人工审查合并；随后以 PR / 合并事实推进 `Implemented`（同主题 PRD + TD 同时存在时成对原子推进，已 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 同伴阻断；只有 PRD 时允许单独推进该 PRD），事务显式 `close` 并用 `verify`、`task verify`、`transaction scan` 回读一致。可选 Test Case 不参与联动，也不作为关闭事务的前置条件。
 
-验收至少覆盖反例：未 `Ready` 的 Plan 不应成为已完成规格的来源；未被事务派发的任务不能认领；未 `submit` 尝试不能 `accept`；依赖未完成或写集冲突不能 `claim`；任务未终态时事务不能 `close`；无 PR 合并事实不能 `Implemented`。
+验收至少覆盖反例：未 `Ready` 的上游规格不能作为已就绪下游规格或已完成交付的依据；只写 V 清单或「已完成」总结而无实际执行记录不算验证通过；未被事务派发的任务不能认领；未 `submit` 尝试不能 `accept`；依赖未完成或写集冲突不能 `claim`；任务未终态时事务不能 `close`；无 PR 合并事实不能 `Implemented`；同主题 PRD / TD 同时存在时只推进一份或只写入一份不能完成原子推进，`Draft` / `Deprecated` 同伴阻断，已是 `Implemented` 的同伴不重写，只有 PRD 而无 TD 时仍可单独推进该 PRD；历史计划树移除后不得补造替代层充数。
 
 ### 9.3 后续优先级
 

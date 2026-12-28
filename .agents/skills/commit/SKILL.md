@@ -13,7 +13,7 @@ description: >-
 
 把**本次产出的规格文件**提交进版本控制, 并产出一条可被第三方核验的 commit message。
 
-> **本 skill 是辅助工具, 不是规格流水线的一环**。规格流水线是 PRD → Tech Design → Plan（+ 可选 Test Cases）; 本 skill 只负责「怎么提交」。
+> **本 skill 是辅助工具, 不是规格流水线的一环**。生命周期规格是 PRD → Tech Design；可选 Test Cases 独立管理，任务与工程交付另走授权事务与外部代码仓。本 skill 只负责「怎么提交」。
 > **它不做的事**: 不评审、不翻状态、不建 PR、不合并 PR。
 
 ## 执行阶段 (内部 phase 标识)
@@ -62,7 +62,7 @@ Issue: <工作项标识>
 | 字段 | 规则 |
 |------|------|
 | `type` | `feat` / `fix` / `docs` / `refactor` / `test` / `chore` / `build` / `ci` |
-| `scope` | 本次提交的层或目录, 如 `prd` / `tech_design` / `plan` / `test_cases` |
+| `scope` | 本次提交的层或目录, 如 `prd` / `tech_design` / `test_cases`，或实际的文档/脚本目录 |
 | 摘要 | 一句话, 祈使句, 不加句号, 描述「改了什么」而不是「做了什么」|
 | 正文 | 三件事: 改了什么 / 为什么 / **门禁的实际输出结果**（贴真实结论, 不写「已通过」这种空话）|
 | `Reviewed-by:` | 见下节硬规则; 产物复审块未签署时**整行不写** |
@@ -151,7 +151,7 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 ## Related Skills
 
 - `.agents/skills/validate-spec/SKILL.md`：提交前跑判据与门禁, 把**实际输出**写进 commit 正文
-- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md` / `.agents/skills/to-plan/SKILL.md`：产出被提交的文件
+- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md`：产出两层规格；`.agents/skills/to-test-cases/SKILL.md` 可选地产出独立测试用例
 - `.agents/skills/sync-status/SKILL.md`：状态编排（状态块由 `ssdctl advance` 代写）
 
 ## Cross-References

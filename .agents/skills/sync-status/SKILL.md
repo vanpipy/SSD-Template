@@ -1,241 +1,162 @@
 ---
 name: sync-status
 description: >-
-  四层文档生命周期编排 (v2.1), 调度依据全部在仓内。agent 按判据自主推进: scan 给出可调度集合与依赖许可, criteria 判定, advance 代写状态块与复审块。
-  Use when 需要按仓内调度谓词推进状态 (Draft 到 Ready 由判据驱动, Implemented 需外部事实, Deprecated 需外部事实依据),
-  需要把上游 Deprecated 级联到下游, 或需要把上游重大变更回退给下游重审。人工接入与 agent 同一条流水线: 通过 `transaction append --direction in` 追加外部输入, 或在制品复审段自己写署名, 然后跑同一条 advance。
+  两层规格与可选独立测试用例的生命周期操作编排。调度依据全部在仓内：scan 给出可调度集合与依赖许可，criteria 判定，advance 代写状态块与复审块。
+  Use when 需要把规格从 Draft 推进到 Ready、凭真实外部事实把同时存在的同主题 PRD + Tech Design 成对原子推进到 Implemented（只有 PRD 而无同主题 TD 时仍可单独推进该 PRD）、独立处理可选 Test Case 的生命周期，或依据 external 事实处理 Deprecated 级联。人工接入与 agent 走同一条流水线：通过 `transaction append --direction in` 追加输入，或在制品复审段自己署名，然后跑同一条 advance。
 ---
 
 # sync-status
 
-四层文档（PRD / Tech Design / Plan / Test Cases）的状态机**操作编排**。状态枚举统一为 `Draft / Ready / Implemented / Deprecated`；本 skill 不新增状态，只编排转换，并在收尾跑校验兜底。
+本 skill 只编排制品生命周期，不定义任务或授权。PRD 与 Tech Design 是仅有的两层生命周期规格；PRD 位于 `prd/`，Tech Design 位于 `tech_design/`，可选的黑盒测试用例独立管理于 `test_cases/`。规格状态枚举为 `Draft / Ready / Implemented / Deprecated`；任务、尝试与事务是另两条轴，不随规格状态自动变化。
 
-> **调度依据在仓内, 不是外部编排器**: 可调度集合与依赖许可全部由 `bash scripts/ssdctl.sh scan` 从**制品状态块**推导。没有工单系统、没有 tracker、没有外部编排器参与判断。
-> **推进主体是 agent**: 判据全绿即可由 `ssdctl advance` 代写状态块; 人工接入**走同一条流水线**; 通过 `transaction append --direction in` 追加输入, 或自己在制品的 `## 复审 (Review)` 段写署名, 然后跑**同一条** `advance`。
+> **调度依据在仓内**：可推进集合与依赖许可由 `bash scripts/ssdctl.sh scan --json` 从制品状态块与判据推导。外部工单、任务板、聊天与 PR 可视化不是资格来源。
+> **状态由机器代写**：能否推进看判据、上游就绪与真实外部事实，写入统一经 `ssdctl advance`。agent 最多按判据把规格推进到 `Ready`；`Implemented` 与 `Deprecated` 只凭可核查外部事实。
 
-## 执行阶段 (内部 phase 标识)
+## 执行阶段
 
-agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `phase: <name>`。
+每个阶段开始时在汇报里写明 `phase: <name>`。phase 是内部工作分段，不假设宿主显示某种模式。
 
-> phase 是 agent 的**内部工作分段**, 不依赖任何 UI 模式指示器, 也不假设运行环境会显示模式。
-
-| Phase | agent 做什么 |
-|-------|--------------|
-| `scanning` | 跑 `bash scripts/ssdctl.sh scan --json` 拿到仓内可调度集合与依赖许可（轴 B）|
-| `locating` | 依据 scan 给的 `upstream` / `missing` 定位目标文档与其上下游引用链 |
-| `advancing` | 用 `bash scripts/ssdctl.sh advance` 代写状态块 + 复审块（**不手改状态行**）|
-| `cascading` | 按级联规则处理所有下游文档（同样走 `advance`）|
-| `validating` | 跑 `bash scripts/ssdctl.sh gate` + `scan --check` + `verify`, 汇报退出码 |
+| Phase | 做什么 |
+|---|---|
+| `scanning` | 运行 `scan --json`，读取仓内可推进项、依赖许可与具名原因 |
+| `locating` | 用 scan 返回的路径与引用定位目标及其仍存在的下游；不从旧目录约定猜测 |
+| `advancing` | 先 `--dry-run` 再对准确目标运行 `advance`，不手改状态 |
+| `cascading` | 对 `Deprecated` 全量处理引用它且仍存在的下游，再回读一致性 |
+| `validating` | 运行 `gate`、`scan --check` 与相关 `verify`，汇报真实退出码 |
 
 ## When to Use
 
-- 判据全绿, 需要把某个制品从 `Draft` 推进到 `Ready`（agent 自主推进的主路径）
-- 外部代码仓 PR merged，需要把三件套推进到 `Implemented`（三件套必须同时转换）
-- 某 PRD / TD 被标 `Deprecated`，需要级联降级所有引用它的下游文档
-- 上游复审决定重大变更（回退 `Draft`），下游需要回退并标「需重审」
-- Test Cases 冒烟/全量执行通过，需要推进到 `Implemented`（独立于三件套）
-- 需要查「现在哪些制品可以推进」⇒ 直接跑 `scan`, 不必自己判断
+- 判据全绿且上游就绪，需要把 PRD 或 Tech Design 从 `Draft` 推进到 `Ready`。
+- 人工审查并合并 PR，拿到 PR URL、合并提交等真实外部事实，需要推进 `Implemented`：同主题 PRD + Tech Design 同时存在时成对原子推进；只有 PRD 而无同主题 TD 时，仍可单独推进该 PRD。
+- 某个 PRD 或 TD 有真实外部废弃事实，需要处理其下游的 `Deprecated` 级联。
+- 可选 Test Case 集确有该层的外部事实（例如用例实际执行通过），需要按其独立生命周期处理，而非跟随 PRD/TD 成对推进。
+- 上游重大变更使下游需要重审时，定位受影响制品并交回对应产出 skill 修订。
+- 不确定现在什么可推进：先 `scan`，不要凭编号、聊天或印象计算。
 
-## 调用输入
+## 输入与前提
 
 | 输入 | 必填 | 说明 |
-|------|------|------|
-| 目标路径 | 否 | 指定单个制品时只处理它; 省略时按 `scan` 的可调度集合逐个处理 |
-| 目标状态 | 否 | `Ready` / `Implemented` / `Deprecated` / `Draft`; 省略时按判据与外部事实自动判断 |
-| 人工接入 | 否 | 人在制品 `## 复审 (Review)` 段自己写 `评审人` / `评审日期` / `评审结论` / `评审方式`; 或由人用 `transaction append --direction in` 追加输入; 机器永不覆盖已有复审块 |
+|---|---|---|
+| 目标路径 | 否 | 指定一个制品时只处理相关范围；省略时按 `scan` 返回逐项判断 |
+| 目标状态 | 否 | `Ready` / `Implemented` / `Deprecated`；`--to` 不含 `Draft`，省略时按判据、依赖与事实决定 |
+| 外部依据 | 终态必填 | `--external <ref>` 或制品中既有的真实外部事实；不得编造，也不得从别制品抄 |
+| 人工接入 | 否 | 人在自己的复审块署 `评审人` / `评审日期` / `评审结论` / `评审方式`，或用 `transaction append --direction in` 写外部输入 |
 
-示例: 外部 PR merged 后, 把 `plan/2026-07-03-login/login.md` 对应的三件套推进到 `Implemented`。
+| 依赖 | 位置 | 用途 |
+|---|---|---|
+| 状态与写入边界 | `AGENTS.md` §3.3 | 权限、成对推进、复审与级联口径；完整流程契约见下节 Cross-References |
+| 判据权威 | `schema/criteria.json` 与各制品模板 | 必填段、blocking 标记、状态依据 |
+| 唯一入口 | `bash scripts/ssdctl.sh` | `scan` / `criteria` / `gate` / `advance` / `verify` |
+| 审计留痕 | 状态块、复审段、git 历史 | 机器写入的状态和人工决定可回读 |
 
-## Prerequisites
+## 扫描：先消费仓内调度结果
 
-| 依赖 | 路径 | 用途 |
-|------|------|------|
-| 状态枚举口径 | `AGENTS.md` §3.3 | 四层统一枚举 + 级联规则 |
-| 判据权威 | `schema/criteria.json` | 每条判据的 id / kind / blocking 标记 |
-| 唯一入口 | `scripts/ssdctl.py` | `scan` / `criteria` / `gate` / `advance` / `queue` / `verify` |
-| 状态权威 | 制品的状态块 + `## 复审 (Review)` 段 | 唯一权威; 由 `advance` 代写 |
-| 留痕 | 状态块 + 复审段 + git 历史 | 三者合起来就是完整留痕, 仓内没有别的载体 |
+`scan --json` 对每个制品给出 `dispatchable`、上游解析和具体原因。推进资格是仓内合取谓词的结果，不由本 skill 另算；主要含义如下：
 
-## 调度依据 (仓内谓词, 不是外部编排器)
+| 条件 | 含义 |
+|---|---|
+| `state_ok`、`not_deprecated` | 处于允许推进的状态，已废弃者不再推进 |
+| `labels_ok` | 必需标签满足；项目未配置标签时按 scan 的 `not_configured` 处理 |
+| `upstream_ready` | 适用的上游状态块已就绪；PRD 无上游，TD 依赖同主题 PRD，独立 Test Case 不靠规格进度取得资格 |
+| `layer_resolved` | 上下游路径可解析；缺失时保留具名 `missing`，不补造上游 |
 
-### 可调度谓词 (5 合取)
+- `blocked`：上游缺失或不可解析，不起草、不推进依赖它的下游。
+- `draftable`：上游尚未就绪，只可起草为 `Draft`，不可推进到 `Ready`。
+- `committable`：上游已 `Ready` 或 `Implemented`，可按判据推进到 `Ready`。
 
-`bash scripts/ssdctl.sh scan --json` 对每个制品算这 5 个条件, **全部为真**才算 `dispatchable`:
+许可是 `scan` 现算的派生结论，不写入状态行。PRD 与 TD 分别按自身判据到 `Ready`；适用的已就绪规格可以作为授权任务的输入，不表示代码完成或 V 用例已运行，也不要求仅有 PRD 的项目先补建 TD。
 
-| # | 条件 | 含义 |
-|---|------|------|
-| 1 | `state ∈ {Draft, Ready, Implemented}` | 状态合法 |
-| 2 | `state ∉ {Deprecated}` | 废弃品不再推进 |
-| 3 | `required_labels ⊆ labels` | 标签准入; 本仓无标签体系时记 `not_configured`, 恒真 |
-| 4 | `upstream_ready` | **上游制品的状态块**已达 `Ready`; 读的是制品, 不是任何外部工单 |
-| 5 | `layer_resolved` | 上游路径能解析出来（`## 链接 (Links)` 段 → 目录约定 → 都无则记 `missing`）|
+## 转换一：到 `Ready`
 
-### 依赖许可 (轴 B, 派生, 不落制品状态行)
-
-| permission | 条件 | agent 能做什么 |
-|------------|------|--------------|
-| `blocked` | 上游缺失, 或上游没有状态行 | **什么都不许做**: 不起草下游, 不推进下游 |
-| `draftable` | 上游存在但未到 `Ready` | 允许**起草**下游（写 `Draft`）, 不允许把下游推进到 `Ready` |
-| `committable` | 上游 ∈ {`Ready`, `Implemented`} | 允许起草, 也允许推进到 `Ready` |
-
-> 轴 B 是**派生**的, 不写进制品状态行: 状态行只表达「这个制品自己是什么状态」, 依赖许可由 scan 现算。两者不会互相打架。
-
-### 上下游解析顺序
-
-| 上游层 | 解析顺序 |
-|--------|---------|
-| prd | 无上游 |
-| td | 同 topic 的 prd |
-| plan | 同 topic 的 td; 没有 td 时回退到 prd |
-| test-case | 同 topic 的 prd + td |
-
-解析顺序: 制品 `## 链接 (Links)` 段的显式路径 → 目录约定 `tech_design/{YYYY-MM-DD}-{topic}/` / `plan/{YYYY-MM-DD}-{topic}/{topic}.md` → 都找不到则 `layer_resolved=false`, `missing` 记录原因。
-
-## Core Concept
-
-### 转换一: 推进到 `Ready`（判据驱动, agent 自主）
-
-| 条件 | 要求 |
-|------|------|
-| 判据 | 该层全部 `blocking: true` 的判据通过 |
-| 非阻断失败项 | `blocking: false` 的失败项必须在**制品复审段**点名该判据 id（`> **已知问题**: <criterion-id> - <说明>`）|
-| 上游 | `upstream_ready` 成立（轴 B = `committable`）|
-| 授权来源 | 判据全绿; 非阻断失败项由制品复审段点名该判据 id |
+必须该层全部 `blocking: true` 判据通过且上游许可成立。失败的非阻断项必须在制品复审段以 `> **已知问题**: <criterion-id> - <说明>` 点名。
 
 ```bash
-# 先干跑, 看它打算写什么（不写任何文件）
-bash scripts/ssdctl.sh advance prd/2026-07-03/login.md --to Ready --dry-run
-
-# 确认后真的推进（写状态块 + 复审块 + 追加证据）
-bash scripts/ssdctl.sh advance prd/2026-07-03/login.md --to Ready --actor agent:sddctl
+bash scripts/ssdctl.sh scan --json
+bash scripts/ssdctl.sh criteria <artifact>
+bash scripts/ssdctl.sh queue <artifact>
+bash scripts/ssdctl.sh advance <artifact> --to Ready --dry-run
+bash scripts/ssdctl.sh advance <artifact> --to Ready --actor agent:<id>
 ```
 
-**有 `blocking: false` 失败项时**: 先 `bash scripts/ssdctl.sh queue <artifact>` 列出待裁决项; 人在制品的 `## 复审 (Review)` 段补一行 `> **已知问题**: <criterion-id> - <说明>` 点名该判据 id, 再跑**同一条** `advance`。机器永不覆盖已有复审块, 也不会代填人名。
+退出码 1 时先修真实问题或补具名裁决，再重新预演；失败不写文件。
 
-### 转换二: 推进到 `Implemented`（需外部事实）
+## 转换二：到 `Implemented`（真实外部事实）
 
-| 场景 | 规则 |
-|------|------|
-| 三件套 | PRD / TD / Plan **必须同时**推进到 `Implemented`（不允许单层先转）; `状态依据` 写 `external:<ref>`（如 `external:codeup/repo/pr/42`）|
-| Test Cases | **独立生命周期**: 用例实际执行通过后单独推进, 不与三件套联动 |
-| 0 关联代码仓 | 停留在 `Ready`, 不做转换 |
-| 依据来源 | 必须是**真实外部事实**（PR 号 / merge 记录）; agent 不得编造, 也不得从别的产物抄 |
-| 人工授权 | 人在制品复审段写署名 / 点名已知问题; `advance` 原样保留该复审块 |
-
-> `advance --to Implemented` 在缺 `external:` 依据时会以退出码 1 失败且不写任何文件。
-
-### 转换三: `Deprecated` 级联（强制）
-
-上游标 Deprecated 时，**所有引用它的下游文档必须级联降级**:
-
-| 上游 | 级联范围 | 动作 |
-|------|---------|------|
-| PRD Deprecated | 引用该 PRD 的 TD / Plan / Test Cases | 推进到 `Deprecated`，备注「级联自上游 {path}（{日期}）」 |
-| TD Deprecated | 引用该 TD 的 Plan / Test Cases | 同上 |
-
-`advance --to Deprecated` 的 `状态依据` **只允许** `external:<ref>`, **不允许** `criteria:<id>`（废弃不是判据能判出来的事）。
-
-操作步骤:
-
-1. `scanning`: 跑 `scan --json` 拿到全仓制品与依赖关系
-2. `locating`: 以 `{date}/{topic}.md`（PRD）或 `tech_design/{date}-{topic}`（TD）为 key, 找出下游清单
-3. `cascading`: 逐份 `advance --to Deprecated --external <ref>`, 备注写清级联来源与日期
-4. `validating`: 跑 `gate` + `scan --check`, 确认级联一致
-
-### 转换四: 复审回退（上游重大变更）
-
-| 条件 | 动作 |
-|------|------|
-| 上游 PRD/TD 复审决定重大变更 | 下游 TD / Plan / Test Cases 回退到 `Draft`，备注「需重审（上游 {path} 于 {日期} 回退）」 |
-| 仅轻微修订 | 不触发回退; 下游在备注记录「上游已更新，待复核」 |
-
-### 收尾校验（必做）
+| 对象 | 规则 |
+|---|---|
+| PRD + Tech Design（两者同时存在） | 只对**已存在且同主题**的规格生效：对其中尚未 `Implemented` 的规格成对原子写入，绝不只写其中一份；已是 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 的同伴阻断推进。依据写 `external:<ref>`，例如真实合并 PR 的 URL 或可核查的合并引用 |
+| 仅有 PRD（没有同主题 TD） | 不要求补建 TD；该 PRD 凭自身对应的真实外部事实可单独进入 `Implemented`。若同主题 TD 已存在，则按上一行联动规则处理 |
+| 可选 Test Case | 独立生命周期，按自身判据与自己的真实外部事实处理；不参与规格成对推进，也不因规格合并而自动完成 |
+| 0 关联代码仓 | 规格停留在 `Ready`，没有外部合并事实就不进入 `Implemented` |
+| 证据来源 | 仅 PR merged、合并提交等可核查事实；分支、CI 绿、任务 `Done` 或口头总结都不够 |
+| 人工决定 | 不伪造人工署名；非空复审块由 `advance` 原样保留 |
 
 ```bash
-bash scripts/ssdctl.sh gate                    # 仓内全部门禁 + 判据 + 派生数据再生
-bash scripts/ssdctl.sh scan --check            # 派生索引与磁盘一致
-bash scripts/ssdctl.sh verify <artifact>       # 状态块与复审段自洽
+# 先预览全部将写目标与内容（同主题 PRD + TD 都在时会列出两者）
+bash scripts/ssdctl.sh advance <artifact> --to Implemented --external <real-ref> --dry-run
+# 一次命令原子提交这一转换，不对同时存在的 PRD、TD 分别运行两次
+bash scripts/ssdctl.sh advance <artifact> --to Implemented --external <real-ref> --actor agent:<id>
 ```
 
-退出码口径全仓统一: `0` = 通过, `1` = 不通过, `2` = 用法或内部错误。
+缺少 `external:` 依据，或同时存在的同主题 PRD / TD 中有 `Draft` / `Deprecated` 同伴时，工具拒绝该次推进且零写入；不要为了成功而删掉一份、补造一份或改写依据。已是 `Implemented` 的同伴不改写。只有 PRD 而无同主题 TD 时，缺 TD 本身不是阻断。成功后用 `verify` 与 `scan --json` 回读实际写入的规格；两份都在且本次推进了它们时，确认状态时间、依据一致且来自同一次原子操作。
 
-`gate` 报「上游已 Deprecated 但本文档仍 Ready/Implemented」即漏级联。回到 cascading 阶段补齐。
+## 独立 Test Case
 
-## 状态推进边界 (agent 主导, 人工可选手动介入)
+仅在项目确实启用 `test_cases/` 时工作。先按该目录模板与 `schema/criteria.json` 中适用的判据产出和校验；`Ready` 走自身判据，`Implemented` 要自己的真实外部执行事实，不把规格 `Ready` 或 TD 的 V 声明当作通过。它不随规格成对推进；仅在上游仍被引用且发生 `Deprecated` 级联时随之终止。不要为本 skill 凭空创建 `test_cases/` 或补 `key-points` 以满足别的层。
 
-| 转换 | 判定方 | 写入方 | agent 能做什么 |
-|------|--------|--------|----------------|
-| → `Draft` | agent | agent | 写产出文件本身; 状态块三行可留空 |
-| → `Ready` | **判据** | agent（机器代写）| 判据全绿就 `advance`; 人工复核是可选兜底 |
-| → `Implemented` | **外部事实** | agent（机器代写）| 拿到真实外部事实后 `advance --to Implemented`; 不得编造依据 |
-| → `Deprecated` | **外部事实** | agent（机器代写）| 必须带 `external:` 依据; 不得用 `criteria:` |
+## 转换三：`Deprecated` 与级联
 
-- **判定权归判据, 写入权归 agent, 人工走同一条流水线**; 这三件事分开: agent 判「能不能进」, 机器代写「写成什么」, 人要补充输入就用 `transaction append --direction in`, 或自己在制品复审段写署名, 再跑同一条 `advance`。
-- **状态块 4 行永远由 `advance` 写**（`状态` / `状态主体` / `状态时间` / `状态依据`）。skill 与 agent 都**不教人手改状态行**, 也不手改。
-- **复审块 4 行**（`评审人` / `评审日期` / `评审结论` / `评审方式`）由 agent 起草自评: `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`。
-- **agent 绝不写 `human:` 前缀, 也不代填人名**（实施契约 INV-3）。人工复核时由**人自己**填名字, 并把 `评审方式` 改成 `人工介入`。
-- 每次状态转换都留下可回读记录: 状态块 + 复审段 + git 历史, 三者缺一不可。
+`Deprecated` 的 `状态依据` 只允许 `external:<ref>`，不得用 `criteria:`。上游废弃时，处理所有引用它且仍存续的下游：
 
-## 禁止行为 (Agent 权限边界)
+| 上游 | 下游范围 | 动作 |
+|---|---|---|
+| PRD | 引用它的 TD，及引用它的可选 Test Case | 按真实外部依据处理 `Deprecated`，备注「级联自上游 {path}（{日期}）」 |
+| TD | 引用它的可选 Test Case | 同上 |
 
-| ❌ Don't | ✅ Do |
-|----------|-------|
-| 自行 `git commit` / `git push` / `git add` / 切换或创建分支 | 只改工作区文件; git 写操作由人执行（见 `.agents/skills/commit/SKILL.md`）|
-| 手改制品里的状态行 / 状态块 4 行 | 一律走 `ssdctl advance` |
-| 在复审块写 `human:` 前缀或代填人名 | 写 `agent:<id>`; `human:` 前缀**只能由人自己填**, agent 不得代填 |
-| 编造 PR 号 / 外部依据 / 评审人 handle | 依据必须来自真实外部事实; 拿不准就不写 |
-| 用 `criteria:` 依据推进到 `Deprecated` | 用 `external:` |
-| 三件套分批推进到 `Implemented` | 三层同时推进（一致性规则）|
-| 级联时删除/改写下游内容 | 只改状态与备注, 内容保留待重审 |
-| 手改 `test_cases/_index.md` / README 统计块 | 跑 `gate` 再生成 |
-| 修改 `schema/**` 下的模板 | 只读 `schema/` |
+缺什么就不补建什么；不存在的可选制品没有义务。级联只改状态和备注，不删除或改写下游内容。先 `scan --json` 再按引用定位，逐份确认实际下游，执行后回读；不要硬编码历史样例目录。若工具报告某下游未级联，保留失败并补齐，不手改状态让它变绿。
 
-## Anti-Patterns
+## 上游重大变更与重审
 
-| ❌ Don't | ✅ Do |
-|----------|-------|
-| 只改上游状态不管下游 | 级联是全量义务, `gate` 会暴露漏级联 |
-| 三件套分批推进到 `Implemented` | 三层同时推进（一致性规则）|
-| 级联时删除/改写下游内容 | 只改状态与备注，内容保留待重审 |
-| Deprecated 不登记矩阵 supersede 边 | 被取代场景必须登记 |
-| test_cases 跟着三件套联动 | Test Cases 独立生命周期，只响应上游 Deprecated/回退级联 |
-| 手改派生索引 / 统计块里的数字 | 跑 `scan` / `gate` 再生成, 不手改 |
-| 拿「检测到 PR merged」当成可以写 `Implemented` 的全部依据 | 必须把**真实外部事实**写进 `external:` 依据 |
-| 把 `advance` 的退出码 1 当成「已经写了一半」 | 退出码 1 = 校验失败且**一个文件都没写**, 修完判据或在复审段点名该判据 id 再跑 |
-| 因为没有外部编排器就认为没人能推进 | 调度依据在仓内 `scan`, 不依赖任何外部系统 |
+若复审确认上游重大变更会影响下游，受影响的下游须重审；由对应产出 skill 回到 `Draft` 形成修订并写明「需重审（上游 {path} 于 {日期} 回退）」。`advance --to` 不接受 `Draft`，因此不手改状态或伪造 `external:` 来制造回退。轻微修订不强制回退，但下游应复核引用与场景，不能把旧 `Implemented` 当作新变更已经交付的证据。
+
+## 收尾校验
+
+```bash
+bash scripts/ssdctl.sh gate
+bash scripts/ssdctl.sh scan --check
+bash scripts/ssdctl.sh verify <artifact>
+```
+
+退出码全仓统一：`0` 通过，`1` 业务或校验失败，`2` 用法或内部错误。`gate` 报「上游已 Deprecated 但下游仍 Ready/Implemented」即漏级联。只报告实际运行的结果；结构全绿不等于判据全绿，判据全绿不等于已实现。
+
+## 权限边界
+
+| ❌ 不要 | ✅ 应当 |
+|---|---|
+| 手改状态块四行或绕过 `advance` 改状态 | 由 `advance` 代写，`verify` 回读 |
+| 用 `agent:` 冒充人工或代填 handle | 只署 `agent:<id>`；`human:` 与人工 handle 由本人写，机器不改已有署名 |
+| 凭分支、CI、任务 `Done` 写 `Implemented` | 只凭真实外部合并事实；同主题 PRD + TD 都在时成对原子推进，只有 PRD 时依事实单独推进 |
+| PRD + TD 都在时对任一成员单独写 `Implemented`，或为了成对补造缺失规格 | 保持对同时存在的规格成对原子；已 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 同伴阻断；没有同主题 TD 时不要补造 |
+| 把 Test Case 当作规格对成员或任务前置条件 | 保持独立；只按自身生命周期处理 |
+| 用 `criteria:` 推进 `Deprecated` | 仅用真实 `external:` |
+| 级联时删下游内容 | 只写状态与备注，保留内容待重审 |
+| 手改派生统计、索引或任务/事务状态 | 重新运行工具；任务与事务只走各自命令 |
+| 为让门禁通过而修改 `schema/**` 或删判据 | 修真实问题；模板只读，变更须另行授权 |
+| 不经授权运行 `git commit` / `push` / 切分支 | 遵守当前任务授权；提交、合并、发布由有权限者控制 |
+
+常见错误：把 `advance` 退出码 1 当成“写了一半”（实际零写入）；只处理上游不管下游（`gate` 会暴露）；把 V 清单或任务通过报告当成外部合并事实；把规格 `Ready` 当成测试通过；把 `Test Case` 勾选当成实际执行证据。
 
 ## Tips
 
-- 先跑 `scan --json` 再决定做什么, 不要凭印象判断哪些制品可以推进
-- 级联前先 `grep -rl <key> tech_design/ plan/ test_cases/` 拿全清单，避免漏文件
-- TD 目录内子文件**普遍自带状态行**（`> **状态**:`）。级联时全目录处理（README + 各子文件状态行一并降级，备注写在 README）
-- 备注行写清「级联来源 + 日期」，便于审计与未来复活
-- `advance --dry-run` 不写任何文件, 是安全预览; 确认计划再实跑
-- 每次推进后跑 `verify <artifact>` 回读, 确认状态块与复审段自洽
-
-## 安装 (Installation)
-
-skill 定义随仓库分发, agent 直接读 `.agents/skills/sync-status/SKILL.md` 即可, **无需注册**。
-
-需要把 skill 装进宿主 agent 的 skills 根目录时, 用仓内安装脚本：
-
-```bash
-bash <repo>/.agents/skills/install.sh                     # 默认 ~/.codex/skills/
-bash <repo>/.agents/skills/install.sh --target <dir>      # 指定目标
-bash <repo>/.agents/skills/install.sh --unregister        # 注销
-```
+- 每次先 `scan --json`；`--dry-run` 是安全预览，确认目标与依据再实跑。
+- 状态依据来自外部系统原文，报告里带上真实引用；拿不到就不写终态。
+- 只查仍存在的下游路径；可选目录缺失正常，不应制造空壳或模板样例。
+- 推进后回读实际写入的规格；同主题 PRD 与 TD 都在且本次一起推进时，确认状态时间、依据一致且都来自同一次原子操作。已是 `Implemented` 的同伴保持原样，单独的 PRD 直接回读该 PRD。
 
 ## Related Skills
 
-- `.agents/skills/to-test-cases/SKILL.md`：Test Cases 产出（本 skill 编排其生命周期转换）
-- `.agents/skills/validate-spec/SKILL.md`：全量校验与门禁复核
-
-## Cross-References
-
-- <repo>/AGENTS.md §3.3（状态流转与级联规则）
-- <repo>/AGENTS.md §3.1（工作流 Step 1-4）
-- <repo>/AGENTS.md §1.1（仓库清单）
-- `schema/criteria.json`（判据唯一权威）
-- <repo>/scripts/ssdctl.py（判据与门禁的唯一入口）
-- <repo>/WORKFLOW.md §5（单载体契约: 状态唯一权威 = 制品状态块 + 复审段 + git 历史）
-- <repo>/WORKFLOW.md（完整工作流）
+- `.agents/skills/to-prd/SKILL.md`、`.agents/skills/to-tech-design/SKILL.md`：两层规格的产出与修订。
+- `.agents/skills/to-test-cases/SKILL.md`：可选独立黑盒测试用例的产出。
+- `.agents/skills/validate-spec/SKILL.md`：全量校验与门禁复核。
+- `AGENTS.md` §3.3、§3.6。
+- `WORKFLOW.md` §5、§8；`schema/criteria.json`；`scripts/ssdctl.py`。

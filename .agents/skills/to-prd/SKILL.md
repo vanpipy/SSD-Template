@@ -26,7 +26,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 
 ## When to Use
 
-- 用户提供原始需求（用户抱怨、会议纪要、需求文档），已用 `ssdctl transaction append --direction in` 记入 `transaction/`
+- 用户提供原始需求（用户抱怨、会议纪要、需求文档），已用 `bash scripts/ssdctl.sh transaction append --direction in` 记入 `transaction/`
 - 需要产出符合 `schema/prd.md` 的 PRD
 - 需要自动跑判据校验并由 agent 自主推进到 `Ready`
 
@@ -35,7 +35,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 输入 | 必填 | 说明 |
 |------|------|------|
 | 日期 `{YYYY-MM-DD}` | 是 | 指定 PRD 输出到 `prd/{YYYY-MM-DD}/` 分桶 |
-| 输入记录 | 是 | `transaction/` 中待处理的外部输入；用 `ssdctl transaction scan --json` 查找 |
+| 输入记录 | 是 | `transaction/` 中待处理的外部输入；用 `bash scripts/ssdctl.sh transaction scan --json` 查找 |
 
 示例: 读取一条 `2026-07-03` 记录的 `in` 输入，产出一份日期为 `2026-07-03` 的 PRD。
 
@@ -47,7 +47,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 判据权威 | `schema/criteria.json` | 本层判据的唯一权威位置（`ssdctl criteria` 读它）|
 | AGENTS.md | `AGENTS.md` §1 | 注入多仓上下文（如 SSD-Template 关联 client + server）|
 | 判据与门禁入口 | `scripts/ssdctl.py` | **唯一入口**: `criteria` / `gate` / `advance` / `queue` / `scan` / `verify` |
-| 外部输入记录 | `transaction/{YYYY-MM-DD}-{name}-{NN}-in.md` | 只读依据；由 `ssdctl transaction append --direction in` 追加，不是规格层 |
+| 外部输入记录 | `transaction/{YYYY-MM-DD}-{name}-{NN}-in.md` | 只读依据；由 `bash scripts/ssdctl.sh transaction append --direction in` 追加，不是规格层 |
 
 ## Core Concept
 
@@ -89,7 +89,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 | 写产物, 状态块写 `Draft` + 状态主体/时间/依据 | agent | `Draft` 态允许后三行有值 (依据填 `criteria:` 或空) |
 | 起草 `## 复审 (Review)` 四行自评 | agent | `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`; **agent 绝不可写 `human:` 前缀, 也不可代填人名** |
 | 把状态翻成 `Ready` | **agent**（判据全绿时）| `bash scripts/ssdctl.sh advance <artifact> --to Ready`; blocking 判据全绿且上游 `Ready` 即成立 |
-| 把状态翻成 `Implemented` | agent（凭外部事实）| 需 `external:` 依据（如外部代码仓 PR merged）; PRD / Tech Design / Plan 三件套必须同时回写 |
+| 把状态翻成 `Implemented` | agent（凭外部事实）| 需 `external:` 依据（如外部代码仓 PR merged）。同主题 PRD 与 TD 同时存在时，对尚未 `Implemented` 的规格成对原子推进，不能只改 PRD；已 `Implemented` 的 TD 同伴不改写，`Draft` / `Deprecated` 的 TD 同伴阻断。没有同主题 TD 时，本 PRD 可凭事实单独推进。可选 Test Case 不参与联动；V 的运行结果归任务证据，不因合并而自动宣称已验证 |
 | 把状态改成 `Deprecated` | agent（凭外部事实）| 依据**不能**是 `criteria:`; 必须是 `external:<ref>`（用 `advance --external <ref>`, 或写在制品正文里）|
 | 人工复核 / 驳回 / 挂起 | 人工（**可选**）| 人在制品 `## 复审 (Review)` 段自己写署名; 或用 `transaction append --direction in` 追加输入; 然后跑**同一条** `advance`, 机器原样保留该复审块 |
 
@@ -198,7 +198,7 @@ bash scripts/ssdctl.sh advance prd/{YYYY-MM-DD}/{topic}.md --to Ready --actor ag
 
 ### Q1：找不到可用的外部输入
 
-**症状**：`ssdctl transaction scan --json` 没有目标任务对应的 `in` 记录
+**症状**：`bash scripts/ssdctl.sh transaction scan --json` 没有目标任务对应的 `in` 记录
 
 **排查**：
 ```bash
@@ -258,7 +258,7 @@ grep -nE '^\*\*覆盖\*\*: ' prd/2026-07-03/{topic}.md
 - **每个 `AC-n` 至少被一个 `S-n` 的 `**覆盖**:` 行覆盖**; 每个 `S-n` 至少覆盖一个 `AC-n`
 - **topic 命名用小写连字符**：`checkout-flow` ✓，`order_flow` ✗，`orderFlow` ✗
 - **跨文件引用 PRD 用相对路径**：`../../prd/{date}/{topic}.md`
-- **多仓项目 PRD 仍可写**：`Out of Scope` 段注明"前端 / 后端边界"，为后续 TD/Plan 留接口
+- **多仓项目 PRD 仍可写**：`Out of Scope` 段注明"前端 / 后端边界"，为后续 Tech Design 与授权任务留出清晰边界；不在 PRD 里预写实现步骤或工作分解
 
 ## Examples
 
@@ -310,7 +310,7 @@ bash <repo>/.agents/skills/install.sh
 ## Related Skills
 
 - `.agents/skills/to-tech-design/SKILL.md`：PRD → Tech Design（默认 v4 四子文件; v3 存量六子文件需显式 opt-in）
-- `.agents/skills/to-plan/SKILL.md`：Tech Design → Plan（强制按仓分组 Change）
+- `.agents/skills/to-test-cases/SKILL.md`：可选独立测试用例；不参与 PRD/TD 生命周期联动，不是 PRD 到任务之间的规格层
 - `.agents/skills/validate-spec/SKILL.md`：跑全量判据与门禁
 
 ## Cross-References

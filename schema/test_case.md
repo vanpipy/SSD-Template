@@ -1,6 +1,6 @@
 # Test Case: {topic}
 
-> **本文件是 Layer 4 测试用例模板**. SSD-Template 默认**不启用** Layer 4, 仅当项目需要独立测试用例管理时创建 `test_cases/` 目录并按本模板产出文件.
+> **本文件是可选测试用例模板**. SSD-Template 默认不创建也不要求独立测试用例集；仅当项目需要额外的黑盒质量管理时创建 `test_cases/` 目录并按本模板产出文件。Test Case 独立于 PRD / Tech Design 的生命周期，不因规格 Ready 自动生成，也不作为任务授权或规格推进的前置条件。
 > 创建 test_cases/ 后, `scripts/check-md-schema.py` 自动启用 Test Case 校验 (元信息 7 必填行 + 状态枚举 + 用例总览 + 要点伴生).
 >
 > **状态块 (4 行, 机器校验)**: 下面这 4 行是本文件状态的**唯一权威**;元信息表里的「状态」行是 `scripts/check-md-schema.py` 读的镜像值, 两者必须一致。
@@ -24,7 +24,6 @@
 | **目标平台** | `[Web / iOS / Android / 服务端 / 跨端]` | ✓ | 测试运行平台 |
 | **来源** | `[prd/{date}/{topic}.md]` | ✓ | 上游 PRD 路径 (仓内) 或 URL (仓外, 如 wiki/doc 系统) |
 | **来源 Tech Design** | `[tech_design/{date}-{topic}/README.md]` | 可选 | 上游 Tech Design 路径 |
-| **来源 Plan** | `[plan/{date}-{topic}/{topic}.md]` | 可选 | 上游 Plan 路径 |
 | **生成日期** | {YYYY-MM-DD} | ✓ | 首次生成日期 |
 | **最后更新** | {YYYY-MM-DD} | 可选 | 最近一次更新日期 |
 | **状态** | Draft | ✓ | Draft / Ready / Implemented / Deprecated |
@@ -32,7 +31,6 @@
 
 **关联 PRD 场景**: [../../prd/{YYYY-MM-DD}/{topic}.md](../../prd/{YYYY-MM-DD}/{topic}.md)
 **关联 Tech Design**: [../../tech_design/{YYYY-MM-DD}-{topic}/README.md](../../tech_design/{YYYY-MM-DD}-{topic}/README.md)
-**关联 Plan**: [../../plan/{YYYY-MM-DD}-{topic}/{topic}.md](../../plan/{YYYY-MM-DD}-{topic}/{topic}.md)
 
 ---
 
@@ -143,12 +141,12 @@
 
 ## 门禁清单 (Completion Gate)
 
-- [ ] 元信息 7 必填行填写完整 (主题/业务产品/目标平台/来源/生成日期/状态/用例总数); 3 个可选项 (来源 Tech Design / 来源 Plan / 最后更新) 有则填、无则留空
+- [ ] 元信息 7 必填行填写完整 (主题/业务产品/目标平台/来源/生成日期/状态/用例总数); 可选行 (来源 Tech Design / 最后更新) 有则填、无则留空或删除
 - [ ] 状态枚举值合法 (Draft/Ready/Implemented/Deprecated 四值之一, 不自造状态名)
 - [ ] `## 复审 (Review)` 四行(评审人 / 评审日期 / 评审结论 / 评审方式)已由 agent 按 `schema/criteria.json` 判据填写, 状态从 `Draft` 改为 `Ready`; `评审人` 写 `agent:<id>`, 人工复核时改填人名
 - [ ] `## 用例总览` 段存在, 含 P0/P1/P2 数量统计
 - [ ] 每个 TC 有 完整 5 段 (用例名/前置条件/测试步骤/关联/等级)
-- [ ] 关联 PRD 场景 + V-{n} + KD-{n} 编号
+- [ ] 关联 PRD 场景，并按实际存在引用适用的 V-{n} / KD-{n}；实跑结果与证据归授权任务，不由本文件的手工勾选代替
 - [ ] Ready/Implemented 时伴生 `{topic}-key-points.md` (含 业务背景 + 核心测试点 段)
 - [ ] 所有 P0 用例步骤可观察/可验证 (禁止"完成 XX"等模糊描述)
 
@@ -158,4 +156,4 @@
 
 | 日期 | 变更 |
 |------|------|
-| {YYYY-MM-DD} | 初始: 测试用例模板 (Layer 4, 2026-08-06 机制建设) |
+| {YYYY-MM-DD} | 初始: 可选独立测试用例模板（2026-08-06 机制建设） |

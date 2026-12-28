@@ -8,7 +8,7 @@
 - 唯一公开入口：`bash scripts/ssdctl.sh <子命令>`。包装器解析当前 shell 可执行的 Python 解释器并透传 `scripts/ssdctl.py`；`--python` 只打印该 shell 可用的绝对路径，WSL 与 PowerShell 的路径不可互传。
 - 退出码统一为 `0` 通过、`1` 业务校验失败、`2` 用法或环境错误。标准库实现；写盘只发生在显式命令中，状态与任务状态只能经 `ssdctl` 写入。
 - 门禁脚本清单的唯一真源是 `scripts/lib/commands.py` 的 `GATE_SCRIPTS`；CI 与本地都经 `ssdctl gate --json` 消费，不另列清单。
-- 新增脚本必须登记到本文件；新增测试也要登记。工具数上限是 27（顶层 13 + 库 9 + 验收 5；`scripts/tests/**` 不计）。
+- 新增脚本必须登记到本文件。工具与测试预算由当前脚本树及仓内索引测试约束；本文不另抄会随实现漂移的数量。
 
 ## 2. 顶层入口
 
@@ -21,34 +21,34 @@
 
 | 路径 | 职责 | 调用形态与退出码 |
 |------|------|-----------------|
-| `scripts/sync-stats.py` | 从 PRD / Tech Design / Plan / Test Case 的实际状态块再生根 README `prd-stats` 块；不写制品、不维护台账 | `"$PY" scripts/sync-stats.py [--json] [--root DIR] [--check]`；0 通过/已更新，1 漂移或违规，2 环境错误。写模式只改 README 统计块；CI 用 `--check` |
+| `scripts/sync-stats.py` | 从 PRD / Tech Design 与可选 Test Case 的实际状态块再生根 README `prd-stats` 块；不写规格、不维护台账 | `"$PY" scripts/sync-stats.py [--json] [--root DIR] [--check]`；0 通过/已更新，1 漂移或违规，2 环境错误。写模式只改 README 统计块；CI 用 `--check` |
 | `scripts/sync-test-index.py` | 再生可选层 `test_cases/_index.md` 的索引块 | `"$PY" scripts/sync-test-index.py [--json] [--root DIR] [--check]`；0/1/2；目录不存在时跳过并退 0 |
 | `scripts/deep-scan.py` | 可选 `deep/` 理解底座的语料指纹与清单扫描 | `"$PY" scripts/deep-scan.py [--root <repo>] [--index <path>] [--quiet]`；0 成功，1 真实错误，2 用法错误；不改 `deep/` 之外的文件 |
 
-## 4. 门禁（9 条，顺序取自 `GATE_SCRIPTS`）
+## 4. 门禁（清单与顺序取自 `GATE_SCRIPTS`）
 
-`check-naming` → `check-md-schema` → `check-traceability` → `check-repo-baseline` → `check-doc-links` → `check-transactions` → `check-tasks` → `sync-test-index --check` → `check-checklists`。每次 `gate` 还会执行仓库层判据与制品判据自洽检查。
+`scripts/lib/commands.py` 的 `GATE_SCRIPTS` 是实时顺序的唯一真源；入口脚本不在此另存一份可能过期的快照。每次 `gate` 还会执行仓库层判据与制品判据自洽检查。
 
 | 路径 | 职责 | 调用形态与退出码 |
 |------|------|-----------------|
 | `scripts/check-naming.py` | 目录与文件命名、层结构；`transaction/` 不是规格层，仅由事务检查器校验 | `"$PY" scripts/check-naming.py [--json] [--root DIR] [TARGET]`；0/1/2 |
-| `scripts/check-md-schema.py` | PRD / Tech Design / Plan / Test Case 的必填段、状态枚举、阶段感知；唯一接受 `--stage` 的门禁 | `"$PY" scripts/check-md-schema.py [--json] [--root DIR] [--stage draft\|ready\|implemented\|deprecated] [TARGET]`；0/1/2 |
-| `scripts/check-traceability.py` | 跨文件引用闭环与 PRD 关联矩阵：场景、KD/V、Plan 上游、`supersede` ↔ `Deprecated`；矩阵节点必须是实际存在的 `prd/...md` 路径 | `"$PY" scripts/check-traceability.py [--json] [--root DIR] [TARGET]`；0/1/2 |
+| `scripts/check-md-schema.py` | PRD / Tech Design / Test Case 的必填段、状态枚举、阶段感知；唯一接受 `--stage` 的门禁 | `"$PY" scripts/check-md-schema.py [--json] [--root DIR] [--stage draft\|ready\|implemented\|deprecated] [TARGET]`；0/1/2 |
+| `scripts/check-traceability.py` | 跨文件引用闭环与 PRD 关联矩阵：场景、KD/V、`supersede` ↔ `Deprecated`；矩阵节点必须是实际存在的 `prd/...md` 路径 | `"$PY" scripts/check-traceability.py [--json] [--root DIR] [TARGET]`；0/1/2 |
 | `scripts/check-repo-baseline.py` | Tech Design `## 实现基线` 的 6 列与实际代码仓状态；0 代码仓的 `不适用` 跳过 | `"$PY" scripts/check-repo-baseline.py [--json] [--root DIR] [--max-age-days N] [TARGET]`；0/1/2 |
 | `scripts/check-doc-links.py` | 受版本控制 Markdown 的相对链接死链；外链不检查 | `"$PY" scripts/check-doc-links.py [--json] [--root DIR]`；0/1/2 |
 | `scripts/check-transactions.py` | 校验 `transaction/`：命名、序号、字段、引用路径、任务、派生五态与关闭前提；目录不存在时跳过并退 0 | `"$PY" scripts/check-transactions.py [--json] [--root DIR]`；0/1/2 |
 | `scripts/check-tasks.py` | 校验 `task/` 定义、依赖与写集，并回放 `.swarm/runtime/task-events.jsonl`；目录不存在时跳过并退 0 | `"$PY" scripts/check-tasks.py [--json] [--root DIR]`；0/1/2 |
-| `scripts/check-checklists.py` | 四份权威清单与 `schema/criteria.json` 的层判据集一致性；独立门禁，不 import `scripts/lib` | `"$PY" scripts/check-checklists.py [--json] [--root DIR]`；0/1/2 |
+| `scripts/check-checklists.py` | 适用的权威清单与 `schema/criteria.json` 的层判据集一致性；独立门禁，不 import `scripts/lib` | `"$PY" scripts/check-checklists.py [--json] [--root DIR]`；0/1/2 |
 | `scripts/sync-test-index.py` | 见 §3；在门禁中以 `--check` 运行 | `--check` 漂移退 1 |
 
-> **统计块回写义务**：任何新增、删除或改名 PRD / Tech Design / Plan / Test Case 后，运行
+> **统计块回写义务**：任何新增、删除或改名 PRD / Tech Design / Test Case 后，运行
 > `"$PY" scripts/sync-stats.py` 再生根 `README.md` 的 `<!-- prd-stats:begin -->` …
 > `<!-- prd-stats:end -->` 统计块。它是派生视图，不是状态或资格依据，不能手改。
 
 仓库文件不得含 CR 字节、不得残留冲突占位、`schema/**` 模板占位符只能出现在模板中：这些是
 `schema/criteria.json` 的仓库层判据，由判据引擎执行，不另设门禁脚本。
 
-## 5. 库（9，不单独执行）
+## 5. 库（不单独执行）
 
 | 路径 | 职责 |
 |------|------|
@@ -62,7 +62,7 @@
 | `scripts/lib/taskboard.py` | `task/` 记录解析与校验、append-only attempt 账本、状态派生与可执行性判断；唯一任务写入口为 `ssdctl task` |
 | `scripts/lib/transactions.py` | Transaction 记录解析、仓库校验、五态派生（含 `Withdrawing`）、独占创建追加、任务引用校验 |
 
-## 6. 验收（5）
+## 6. 验收
 
 | 路径 | 职责 |
 |------|------|
@@ -72,15 +72,11 @@
 | `scripts/acceptance/a17-e2e.sh` | 用 Symphony runner 与 DSH 后端跑端到端流程后再执行门禁；默认在仓外手动运行 |
 | `scripts/acceptance/agent-first-acceptance.py` | 按实施契约的验收清单逐条检查；`--write` 会更新派生统计，随后核对工作区漂移 |
 
-## 7. 测试（22 个测试模块 + `_support.py` + 夹具）
+## 7. 测试
 
 测试入口：`PY="$(bash scripts/ssdctl.sh --python)"; "$PY" -m unittest discover -s scripts/tests -t scripts/tests`。
 
-- 基础与索引：`scripts/tests/_support.py`、`scripts/tests/test_acceptance_rules.py`、`scripts/tests/test_drift_gates.py`、`scripts/tests/test_gate_json.py`、`scripts/tests/test_human_signature.py`、`scripts/tests/test_implemented_trio.py`、`scripts/tests/test_kinds.py`、`scripts/tests/test_param_contract.py`、`scripts/tests/test_placeholder_scope.py`、`scripts/tests/test_repo_scope.py`、`scripts/tests/test_scripts_hygiene.py`、`scripts/tests/test_scripts_index.py`、`scripts/tests/test_single_carrier.py`、`scripts/tests/test_skills_layout.py`。
-- 门禁：`scripts/tests/test_check_checklists.py`、`scripts/tests/test_check_md_schema_port.py`、`scripts/tests/test_check_naming_port.py`、`scripts/tests/test_check_repo_baseline_port.py`、`scripts/tests/test_check_traceability_port.py`、`scripts/tests/test_md_schema_gate.py`、`scripts/tests/test_sync_test_index_port.py`。
-- Task 记录、账本与命令：`scripts/tests/test_taskboard.py`。
-- 事务：`scripts/tests/test_transactions.py`（记录格式、五态推导、追加命令、引用与任务校验、门禁退出码）。
-- 夹具：`scripts/tests/fixtures/*.json`，包括 `naming-corpus.json`、`md-schema-corpus.json`、`traceability-corpus.json`、`baseline-corpus.json`、`criteria.fixture.json`、`sync-test-index-corpus.json`。语料是端口的行为回归基准；规范变更时须同步修订对应 golden 与规则标记。
+模块、`_support.py` 与夹具以 `scripts/tests/` 的实际文件为准；`unittest discover` 是本次运行的权威清单，不在本文维护容易失效的数量。测试覆盖基础与索引、门禁、Task 记录/账本、事务，以及驱动脚本所需的 JSON 语料；规范变更时，由对应实现同步修订 golden 与规则标记。新增测试同时在本文件登记其类别与路径。
 
 ## 8. 新增脚本的规矩
 
@@ -95,4 +91,4 @@
 
 - 不手改规格状态、复审块、派生统计块或任务账本；`task/` 文件描述工作，状态只从账本与授权推导。
 - `transaction/` 的记录只由 `transaction append` 追加、由 `transaction scan` 与门禁读取；脚本不把它投影成第二套任务或规格状态。
-- 工具面封顶 27；继续扩张须先登记理由并调整本文件与索引测试。
+- 工具面预算由当前索引测试校验；调整时同步本文件、实现与索引测试。

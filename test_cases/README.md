@@ -1,6 +1,6 @@
 # Test Cases(测试用例)
 
-> **Layer 4**(可选质量层)。黑盒测试用例,来源 = `PRD + Tech Design`,作为 Plan V 用例的参考比照对象。
+> **可选独立制品**。黑盒测试用例，来源 = `PRD + Tech Design`，可作为 TD 的 V 验证用例的参考补充；`V-n` 仍在 TD README 声明，实际执行结果归授权任务与事件账本。
 >
 > 本层**默认不启用**。仅当项目需要独立测试用例管理时创建 `test_cases/` 目录并按本指南产出文件。
 > 目录创建后,`scripts/check-md-schema.py` 自动启用 Test Case 校验(元信息 7 必填行 + 状态枚举 + 用例总览 + 要点伴生)。
@@ -30,7 +30,7 @@ test_cases/
 | `{topic}-smoke.md` | 冒烟子集(仅 P0 主路径) | 可选 |
 | `{topic}-key-points.md` | 业务背景 + 核心测试点 + 已知陷阱(Ready 起必填) | Ready/Implemented 时 |
 
-## 放什么(Layer 4 Test Cases)
+## 放什么(可选独立 Test Cases)
 
 - 黑盒用例:每个 TC 含 **前置条件 / 测试步骤 / 预期 / 关联 / 等级**
 - **PRD 每个 But 分支 ≥1 条用例**(先 `grep -c '\*\*But\*\*'` 数出)
@@ -47,7 +47,7 @@ test_cases/
 | **Implemented** | 已实际执行过 | 凭外部事实依据(`external:`),由 `ssdctl advance` 写入 |
 | **Deprecated** | 已废弃,不再维护 | 仅凭外部事实;上游 PRD/TD Deprecated 时级联 |
 
-> Test Cases **独立于三件套生命周期**。不与 PRD/TD/Plan 联动,只响应上游 Deprecated / 复审回退级联。
+> Test Cases **独立于 PRD / Tech Design 的生命周期**。可选用例集默认关闭，不因上游 Ready 自动生成，也不参与规格对的状态推进或授权任务的前置条件；仅响应仍存在的上游制品 `Deprecated` 级联。`Implemented` 必须凭本用例集实际执行的 `external:` 事实，不把用例文件存在、静态勾选或规格合并当运行通过。
 
 ## 与 `_index.md` 的关系
 
@@ -62,13 +62,12 @@ test_cases/
 
 见 [schema/test_case.md](../schema/test_case.md)
 
-## 相关层
+## 相关制品
 
 | 层 | 位置 | 关系 |
 |----|------|------|
 | PRD | [prd/](../prd/README.md) | 用例来源之一(场景 + But 分支) |
-| Tech Design | [tech_design/](../tech_design/README.md) | 用例来源之一(场景映射 + OQ 收敛) |
-| Plan | [plan/](../plan/README.md) | 用例的参考比照对象(Plan 自带 V-{n} 用例) |
+| Tech Design | [tech_design/](../tech_design/README.md) | 用例来源之一(场景映射 + OQ 收敛)；其 `V-n` 是独立的验证期望 |
 
 ## 下一步
 
@@ -76,7 +75,7 @@ test_cases/
 - **维护索引**:用例文档元信息变化后,跑 `"$PY" scripts/sync-test-index.py`
 - **校验门禁**:Ready 前跑 `/validate-spec`(自动启用 Test Case 校验)
 - **生命周期推进**:`bash scripts/ssdctl.sh scan --json` 看可调度项,再用 `advance` 推进(见 [AGENTS.md](../AGENTS.md) §3.6 与 `sync-status` skill)
-- **Plan 引用**:Plan 元信息「参考 Test Cases」行填入用例路径(check-traceability T11 校验)
+- **验证与交付**:需要执行的黑盒行为可纳入任务完成条件；实际结果写任务提交 / 验收证据，不通过测试用例状态行回写 TD 进度
 
 ## 快速命令
 
