@@ -14,4 +14,3 @@
 同一 Developer 在 Coordinator 委派下编写证据，后续独立验证由 Coordinator 安排。报告不代替独立 QA 或最终验收。
 
 ---
-
