@@ -74,8 +74,8 @@ class PlaceholderScopeTest(unittest.TestCase):
 
     def _doc(self, text: str) -> Document:
         return Document(
-            rel="plan/2026-11-22/x.md",
-            files=[("plan/2026-11-22/x.md", text.split("\n"))],
+            rel="draft/2026-11-22/x.md",
+            files=[("draft/2026-11-22/x.md", text.split("\n"))],
             root=str(self.root),
         )
 
@@ -122,8 +122,8 @@ class PlaceholderScopeTest(unittest.TestCase):
         empty = Path(self._tmp.name) / "empty"
         empty.mkdir(parents=True, exist_ok=True)
         doc = Document(
-            rel="plan/2026-11-22/x.md",
-            files=[("plan/2026-11-22/x.md", ["值: {whatever}"])],
+            rel="draft/2026-11-22/x.md",
+            files=[("draft/2026-11-22/x.md", ["值: {whatever}"])],
             root=str(empty),
         )
         result = evaluate([_criterion()], doc, "prd")

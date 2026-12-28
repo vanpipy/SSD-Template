@@ -26,12 +26,13 @@ import subprocess
 import sys
 import hashlib
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import taskboard as taskboard_mod
 from . import transactions as tx_mod
 from . import util
 from .artifacts import (
+    LAYERS as ARTIFACT_LAYERS,
     REVIEW_HEADING_KEY,
     Artifact,
     apply_review_block,
@@ -87,10 +88,10 @@ SOFT_FAIL_CODES = {"scripts/sync-test-index.py": 1}
 REVIEW_METHODS = ("自动判据", "人工介入", "外部事实")
 REVIEW_CONCLUSIONS = ("通过", "有条件通过", "需返工")
 
-# 三件套(WORKFLOW.md §5「三件套一致性规则」):
-# PRD / Tech Design / Plan 三个状态**必须同时**进入 Implemented —— 不允许单层先 Implemented。
-# test-case 独立于三件套生命周期(AGENTS.md §3.3),不参与这条规则。
-TRIO_LAYERS = ("prd", "td", "plan")
+# 规格双件原子性(PRD + Tech Design):
+# 两层的状态**必须同时**进入 Implemented —— 不允许单层先 Implemented。
+# test-case 独立于规格生命周期,不参与这条规则。Plan 已退役,不是规格层。
+SPEC_LAYERS = ("prd", "td")
 
 # 状态块取值格式(契约 §3.1)—— 与 scripts/check-md-schema.py 的常量同口径
 _STATE_SUBJECT_RE = re.compile(r"^(agent|human):[A-Za-z0-9._-]+$")
@@ -108,7 +109,7 @@ class UsageError(Exception):
 # ------------------------------------------------------------------ 公共小工具
 
 
-_LAYER_BY_DIR = {"prd": "prd", "tech_design": "td", "plan": "plan", "test_cases": "test-case"}
+_LAYER_BY_DIR = {"prd": "prd", "tech_design": "td", "test_cases": "test-case"}
 
 
 def _infer_layer(rel: str, text: str) -> str:
@@ -116,19 +117,23 @@ def _infer_layer(rel: str, text: str) -> str:
 
     路径优先;路径不在层目录里时按内容特征推断 —— 反证样例
     (仓内反证夹具 `scripts/tests/fixtures/artifacts/uncovered-ac5-prd.md`)就是这种情况。
+    `plan/` 下的文件或带 Plan 特征的散装文档属于已退役的 Plan 层,拒绝解析;
+    无法识别为现行规格的文档同样显式失败,不静默当作空层放行。
     """
+    if "plan" in PurePosixPath(rel).parts:
+        raise UsageError(f"Plan 层已退役,不再作为规格制品: {rel}")
     head = rel.split("/")[0]
     if head in _LAYER_BY_DIR:
         return _LAYER_BY_DIR[head]
     if "## 变更清单" in text or "## 跨文件引用对账" in text:
-        return "plan"
+        raise UsageError(f"Plan 层已退役,带 Plan 段落的文档不再作为规格制品: {rel}")
     if "## 门禁清单" in text or "## 关键决策" in text:
         return "td"
     if "| **状态** |" in text:
         return "test-case"
     if "## 场景 (Scenarios)" in text or "## 目标 (Goal)" in text:
         return "prd"
-    return "repo"
+    raise UsageError(f"无法识别制品类型(仅支持 PRD / Tech Design / Test Case): {rel}")
 
 
 def _resolve_artifact(root: Path, raw: str) -> Artifact:
@@ -269,8 +274,8 @@ def _consistency_problems(root: Path) -> list[str]:
     """跨制品一致性检查(F9 R-6)—— `scan --check` 的唯一判定口径。
 
     (a) **上游闸门**:状态 ∈ {Ready, Implemented} 的制品,其上游必须也 ∈ {Ready, Implemented};
-    (b) **三件套原子性**:同 topic 的 PRD / Tech Design / Plan 中,任一为 Implemented 时,
-        其余**已存在**者必须也是 Implemented;
+    (b) **规格双件原子性**:同 topic 的 PRD / Tech Design 中,任一为 Implemented 时,
+        另一**已存在**者必须也是 Implemented;
     (c) **字段自洽**:状态块 + 复审块(复用 `_field_problems`)。
 
     这一段补上了旧模型里「上游必须 Ready 才准写下游」的**只读**机器覆盖
@@ -297,10 +302,10 @@ def _consistency_problems(root: Path) -> list[str]:
                     f"状态={upstream_state or '未声明'}"
                 )
 
-    # (b) 三件套原子性
+    # (b) 规格双件原子性(PRD + Tech Design)
     topics: dict[str, list[Artifact]] = {}
     for artifact in artifacts:
-        if artifact.layer in TRIO_LAYERS:
+        if artifact.layer in SPEC_LAYERS:
             topics.setdefault(artifact.topic, []).append(artifact)
     for topic in sorted(topics):
         members = topics[topic]
@@ -313,8 +318,8 @@ def _consistency_problems(root: Path) -> list[str]:
         for rel in sorted(states):
             if states[rel] != "Implemented":
                 problems.append(
-                    f"三件套未同时就绪: {rel} 状态={states[rel] or '未声明'}"
-                    f"(同 topic「{topic}」的 PRD / Tech Design / Plan 必须同时 Implemented)"
+                    f"规格未同时进入 Implemented: {rel} 状态={states[rel] or '未声明'}"
+                    f"(同 topic「{topic}」的 PRD / Tech Design 必须同时 Implemented)"
                 )
 
     # (c) 字段自洽
@@ -328,7 +333,9 @@ def _consistency_problems(root: Path) -> list[str]:
 
 def cmd_scan(root: Path, args) -> int:
     layer_filter = getattr(args, "layer", None)
-    if layer_filter and layer_filter not in ("prd", "td", "plan", "test-case"):
+    if layer_filter == "plan":
+        raise UsageError("--layer plan: Plan 层已退役,不再可扫描(允许 prd / td / test-case)")
+    if layer_filter and layer_filter not in ARTIFACT_LAYERS:
         raise UsageError(f"--layer 取值非法: {layer_filter}")
     try:
         payload, dispatches = build_state(root, layer_filter)
@@ -818,19 +825,19 @@ def _basis_from_criteria(criteria: list[Criterion], layer: str, result: Criteria
     return "criteria:" + ",".join(ids)
 
 
-def _trio_siblings(artifacts: list[Artifact], target: Artifact) -> list[Artifact]:
-    """同 topic、不同层(prd / td / plan)的兄弟制品。
+def _spec_siblings(artifacts: list[Artifact], target: Artifact) -> list[Artifact]:
+    """同 topic、另一规格层(prd / td)的兄弟制品。
 
     只认**已经存在**的兄弟:缺失的层不是阻塞项(一个仓库可能只有 PRD 一层)。
     同 topic 的多个实例(不同日期的同名 topic)都算兄弟 —— 任一未就位即整组不就位。
-    排序固定 prd → td → plan,保证提示与证据顺序稳定。
+    排序固定 prd → td,保证提示与证据顺序稳定。Test Case 与 Plan 不在其中。
     """
-    order = {layer: index for index, layer in enumerate(TRIO_LAYERS)}
+    order = {layer: index for index, layer in enumerate(SPEC_LAYERS)}
     siblings = [
         art
         for art in artifacts
         if art.topic == target.topic
-        and art.layer in TRIO_LAYERS
+        and art.layer in SPEC_LAYERS
         and art.layer != target.layer
     ]
     return sorted(siblings, key=lambda art: (order[art.layer], art.rel))
@@ -1032,26 +1039,26 @@ def cmd_advance(root: Path, args) -> int:
             _task_file_digest(item.artifact.entry),
         )
 
-    # §5.2 规则 5(WORKFLOW.md §5「三件套一致性规则」):
-    # PRD / Tech Design / Plan 必须**同时**进入 Implemented —— 不允许单层先 Implemented。
+    # §5.2 规则 5:
+    # PRD / Tech Design 必须**同时**进入 Implemented —— 不允许单层先 Implemented。
     # 只对**已存在**的兄弟生效:缺失的层不是阻塞项(仓库可能只有 PRD 一层)。
-    # test-case 独立于三件套生命周期(AGENTS.md §3.3),不参与这条规则。
-    trio_siblings: list[Artifact] = []
-    if target_state == "Implemented" and artifact.layer in TRIO_LAYERS:
-        for sibling in _trio_siblings(artifacts, artifact):
+    # test-case 独立于规格生命周期,不参与这条规则;Plan 已退役。
+    spec_siblings: list[Artifact] = []
+    if target_state == "Implemented" and artifact.layer in SPEC_LAYERS:
+        for sibling in _spec_siblings(artifacts, artifact):
             sibling_state = parse_status(_entry_text(root, sibling), sibling.rel).state
             if sibling_state == "Ready":
-                trio_siblings.append(sibling)
+                spec_siblings.append(sibling)
             elif sibling_state == "Implemented":
                 continue  # 已经就位,不动它
             else:
                 problems.append(
-                    f"三件套未同时就绪:兄弟制品 {sibling.rel} 状态={sibling_state or '未声明'}"
-                    f"(PRD / Tech Design / Plan 必须同时进入 Implemented)"
+                    f"规格未同时进入 Implemented:兄弟制品 {sibling.rel} 状态={sibling_state or '未声明'}"
+                    f"(PRD / Tech Design 必须同时进入 Implemented)"
                 )
 
-    # 兄弟制品也进快照:三件套同时推进时它们同样会被写。
-    for sibling in trio_siblings:
+    # 兄弟制品也进快照:规格双件同时推进时它们同样会被写。
+    for sibling in spec_siblings:
         snapshot[f"兄弟制品 {sibling.rel}"] = (
             sibling.entry,
             _task_file_digest(sibling.entry),
@@ -1065,12 +1072,12 @@ def cmd_advance(root: Path, args) -> int:
     if shared_external:
         basis_items.append(shared_external)
 
-    # 兄弟制品的状态依据:同一份外部事实依据(一次外部实现、三层规格),
+    # 兄弟制品的状态依据:同一份外部事实依据(一次外部实现、两份规格),
     # 不替兄弟编造 criteria 依据 —— 那是目标层自己的判据。
     sibling_basis: list[str] = []
     if shared_external:
         sibling_basis.append(shared_external)
-    for sibling in trio_siblings:
+    for sibling in spec_siblings:
         if not sibling_basis:
             problems.append(f"兄弟制品 {sibling.rel} 没有可用的状态依据(缺 external: 依据)")
         elif section_span(_entry_text(root, sibling).split("\n"), REVIEW_HEADING_KEY) is None:
@@ -1091,10 +1098,10 @@ def cmd_advance(root: Path, args) -> int:
         print("  (目标文件未做任何修改)", file=sys.stderr)
         return EXIT_FAIL
 
-    # 本次转换要写的制品:目标 + 已在 Ready 的兄弟(三件套同时进入 Implemented)。
+    # 本次转换要写的制品:目标 + 已在 Ready 的兄弟(PRD 与 Tech Design 同时进入 Implemented)。
     # 每个制品各自算自己的正文与依据 —— 兄弟用同一份外部事实依据。
     writes: list[tuple[Artifact, str, list[str], str]] = []
-    for art, basis in [(artifact, basis_items)] + [(sib, sibling_basis) for sib in trio_siblings]:
+    for art, basis in [(artifact, basis_items)] + [(sib, sibling_basis) for sib in spec_siblings]:
         text = apply_status_block(
             _entry_text(root, art),
             render_status_block(target_state, subject, timestamp, ",".join(basis)),

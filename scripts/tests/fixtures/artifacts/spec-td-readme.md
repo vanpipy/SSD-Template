@@ -1,4 +1,4 @@
-# 样例制品 · trio-td-readme
+# 样例制品 · spec-td-readme
 
 > **状态**: Ready
 > **状态主体**: agent:sddctl
@@ -7,7 +7,7 @@
 
 ## 概述
 
-样例 Tech Design:验证「三件套必须同时进入 Implemented」的三层制品之一。
+样例 Tech Design:验证 PRD 与 Tech Design 必须同时进入 Implemented 的规格双件之一。
 
 ## 关键决策
 
