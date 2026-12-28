@@ -3,7 +3,7 @@
 契约来源:`WORKFLOW.md` §5(状态块 / 复审块 / 稳定 ID)。
 
 设计要点:
-- 制品 = 一个「入口文件」(PRD/Plan/TestCase 单文件;Tech Design 目录以 README.md 为入口)。
+- 制品 = 一个「入口文件」(PRD/TestCase 单文件;Tech Design 目录以 README.md 为入口)。
 - 状态块与复审块都是**引用块**(`> **键**: 值`),TestCase 额外允许表格形式(`| **键** | 值 |`)。
 - 写入是**幂等替换**:同一段里只保留一份状态块/复审块,其余字段原样保留。
 """
@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-LAYERS = ("prd", "td", "plan", "test-case")
+LAYERS = ("prd", "td", "test-case")
 STATES = ("Draft", "Ready", "Implemented", "Deprecated")
 
 DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -109,7 +109,7 @@ class ReviewBlock:
 
 
 def _iter_layer_dirs(root: Path, layer: str) -> list[Path]:
-    base = root / {"prd": "prd", "td": "tech_design", "plan": "plan", "test-case": "test_cases"}[layer]
+    base = root / {"prd": "prd", "td": "tech_design", "test-case": "test_cases"}[layer]
     if not base.is_dir():
         return []
     return sorted(p for p in base.iterdir() if p.is_dir())
@@ -147,21 +147,6 @@ def discover_artifacts(root: Path) -> list[Artifact]:
         files = tuple(sorted(p for p in dir_path.glob("*.md") if p.is_file()))
         found.append(
             Artifact("td", topic, match.group("date"), _rel(dir_path, root), entry, files)
-        )
-
-    for dir_path in _iter_layer_dirs(root, "plan"):
-        match = DIR_STEM_RE.match(dir_path.name)
-        if not match:
-            continue
-        topic = match.group("topic")
-        if not TOPIC_RE.match(topic):
-            continue
-        entry = dir_path / f"{topic}.md"
-        if not entry.is_file():
-            continue
-        files = tuple(sorted(p for p in dir_path.glob("*.md") if p.is_file()))
-        found.append(
-            Artifact("plan", topic, match.group("date"), _rel(entry, root), entry, files)
         )
 
     for date_dir in _iter_layer_dirs(root, "test-case"):

@@ -1,14 +1,16 @@
-"""跨层判据(`scope=repo`)的测试。
+"""跨层判据(`scope=repo`)的通用测试。
 
 契约 §4.1:`coverage_complete` 支持可选参数 `scope`(`doc` 默认 / `repo`)+ `from_layer` + `to_layer`。
 `scope=repo` 的判据是**跨层**不变式:上游层声明的每个 ID,必须被下游层的某个声明经
 `via_field` 覆盖。单文档求值做不到,必须把全仓制品集合喂给引擎。
 
+引擎不绑定某个规格层:进程内用例用中性的 `upstream` / `downstream` 层名;
+端到端用例证明它能作用于现行已发现制品(PRD 的 S-n 与下游 V-n 声明)。
+
 本模块覆盖三件事:
-1. 判据**能失败**:PRD 声明 S-1/S-2,Plan 只覆盖 S-1 ⇒ 必须报出 S-2 未覆盖;
-2. 判据**能通过**:Plan 覆盖 S-1/S-2 ⇒ 无违规;
-3. **不支持的参数必须显式失败**(报「不支持的 scope」),绝不允许静默通过 ——
-   静默通过会把 Plan 的覆盖不变式变成假绿,比缺这条判据更危险。
+1. 判据**能失败**:上游声明 S-1/S-2,下游只覆盖 S-1 ⇒ 必须报出 S-2 未覆盖;
+2. 判据**能通过**:下游覆盖 S-1/S-2 ⇒ 无违规;
+3. **不支持的参数必须显式失败**(报「不支持的 scope」),绝不允许静默通过。
 """
 
 from __future__ import annotations
@@ -30,15 +32,18 @@ from lib.criteria import (  # noqa: E402
 )
 
 
-def _criterion(params: dict, layer: str = "plan") -> Criterion:
+CRITERION_ID = "SAMPLE-COVERAGE"
+
+
+def _criterion(params: dict, layer: str = "downstream") -> Criterion:
     return Criterion(
-        id="PLAN-COVERAGE-S",
+        id=CRITERION_ID,
         layer=layer,
         title="跨层覆盖",
         kind="coverage_complete",
         params=params,
         blocking=True,
-        source="schema/plan.md:44",
+        source="schema/sample.md:1",
     )
 
 
@@ -51,19 +56,27 @@ REPO_PARAMS = {
     "to_prefix": "V",
     "via_field": "场景",
     "scope": "repo",
-    "from_layer": "prd",
-    "to_layer": "plan",
+    "from_layer": "upstream",
+    "to_layer": "downstream",
 }
 
 
 class RepoScopeTests(unittest.TestCase):
     def test_repo_scope_reports_uncovered_scenario(self) -> None:
-        """PRD 声明 S-1/S-2,Plan 只覆盖 S-1 ⇒ 必须报出 S-2 未覆盖。"""
+        """上游声明 S-1/S-2,下游只覆盖 S-1 ⇒ 必须报出 S-2 未覆盖。"""
         docs = [
-            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", read_fixture("scope-prd.md"))),
-            RepoDocument("plan", "scope-demo", _doc("plan/scope-demo.md", read_fixture("scope-plan.md"))),
+            RepoDocument(
+                "upstream",
+                "scope-demo",
+                _doc("upstream/scope-demo.md", read_fixture("scope-prd.md")),
+            ),
+            RepoDocument(
+                "downstream",
+                "scope-demo",
+                _doc("downstream/scope-demo.md", read_fixture("scope-downstream.md")),
+            ),
         ]
-        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "downstream", docs)
 
         self.assertFalse(result.passed, "覆盖不全时判据必须失败")
         messages = [item.message for item in result.failures]
@@ -79,19 +92,25 @@ class RepoScopeTests(unittest.TestCase):
     def test_repo_scope_passes_when_every_scenario_is_covered(self) -> None:
         """全覆盖 ⇒ 无违规(证明上面那条不是恒失败)。"""
         docs = [
-            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", read_fixture("scope-prd.md"))),
             RepoDocument(
-                "plan", "scope-demo", _doc("plan/scope-demo.md", read_fixture("scope-plan-full.md"))
+                "upstream",
+                "scope-demo",
+                _doc("upstream/scope-demo.md", read_fixture("scope-prd.md")),
+            ),
+            RepoDocument(
+                "downstream",
+                "scope-demo",
+                _doc("downstream/scope-demo.md", read_fixture("scope-downstream-full.md")),
             ),
         ]
-        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "downstream", docs)
 
         self.assertTrue(result.passed, f"全覆盖时判据必须通过: {[i.message for i in result.failures]}")
         self.assertEqual([], result.failures)
 
     def test_repo_scope_without_context_fails_closed(self) -> None:
         """没有全仓上下文 ⇒ 判失败,不是静默通过。"""
-        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", None)
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "downstream", None)
 
         self.assertFalse(result.passed)
         self.assertTrue(
@@ -103,7 +122,7 @@ class RepoScopeTests(unittest.TestCase):
         """不支持的 scope 值 ⇒ 显式失败(报「不支持的 scope」),严禁静默通过。"""
         params = dict(REPO_PARAMS)
         params["scope"] = "workspace"
-        result = evaluate_repo([_criterion(params)], "plan", [])
+        result = evaluate_repo([_criterion(params)], "downstream", [])
 
         self.assertFalse(result.passed)
         self.assertTrue(
@@ -115,7 +134,7 @@ class RepoScopeTests(unittest.TestCase):
         """缺 from_layer/to_layer ⇒ 显式失败(参数契约 §4.1.1: 抛错,不放行)。"""
         params = {"from_prefix": "S", "to_prefix": "V", "via_field": "场景", "scope": "repo"}
         with self.assertRaises(CriteriaError) as ctx:
-            evaluate_repo([_criterion(params)], "plan", [])
+            evaluate_repo([_criterion(params)], "downstream", [])
         self.assertIn("from_layer", str(ctx.exception))
 
     def test_load_rejects_unsupported_scope(self) -> None:
@@ -128,8 +147,8 @@ class RepoScopeTests(unittest.TestCase):
                         "version": 1,
                         "criteria": [
                             {
-                                "id": "PLAN-COVERAGE-S",
-                                "layer": "plan",
+                                "id": CRITERION_ID,
+                                "layer": "td",
                                 "title": "跨层覆盖",
                                 "kind": "coverage_complete",
                                 "params": {
@@ -137,11 +156,11 @@ class RepoScopeTests(unittest.TestCase):
                                     "to_prefix": "V",
                                     "via_field": "场景",
                                     "scope": "workspace",
-                                    "from_layer": "prd",
-                                    "to_layer": "plan",
+                                    "from_layer": "upstream",
+                                    "to_layer": "downstream",
                                 },
                                 "blocking": True,
-                                "source": "schema/plan.md:44",
+                                "source": "schema/sample.md:1",
                             }
                         ],
                     },
@@ -163,8 +182,8 @@ class RepoScopeTests(unittest.TestCase):
                         "version": 1,
                         "criteria": [
                             {
-                                "id": "PLAN-COVERAGE-S",
-                                "layer": "plan",
+                                "id": CRITERION_ID,
+                                "layer": "td",
                                 "title": "跨层覆盖",
                                 "kind": "coverage_complete",
                                 "params": {
@@ -174,7 +193,7 @@ class RepoScopeTests(unittest.TestCase):
                                     "scope": "repo",
                                 },
                                 "blocking": True,
-                                "source": "schema/plan.md:44",
+                                "source": "schema/sample.md:1",
                             }
                         ],
                     },
@@ -187,25 +206,53 @@ class RepoScopeTests(unittest.TestCase):
             self.assertIn("from_layer", str(caught.exception))
 
     def test_cli_reports_cross_layer_gap(self) -> None:
-        """端到端:`ssdctl criteria <plan>` 必须 exit 1 并报出 S-2。"""
+        """端到端:`ssdctl criteria <已发现下游制品>` 必须 exit 1 并报出 S-2。
+
+        判据挂在现行 td 层上,证明仓库范围求值经 CLI 发现/收集制品后仍然生效。
+        """
         with tempfile.TemporaryDirectory() as base:
+            downstream = read_fixture("spec-td-readme.md").rstrip("\n") + (
+                "\n\n## 验证用例\n\n### V-1: 第一个场景的验证\n\n**场景**: S-1\n"
+            )
+            criteria = make_criteria(
+                Path(base),
+                extra=[
+                    {
+                        "id": CRITERION_ID,
+                        "layer": "td",
+                        "title": "跨层覆盖",
+                        "kind": "coverage_complete",
+                        "params": {
+                            "from_prefix": "S",
+                            "to_prefix": "V",
+                            "via_field": "场景",
+                            "scope": "repo",
+                            "from_layer": "prd",
+                            "to_layer": "td",
+                        },
+                        "blocking": True,
+                        "source": "schema/sample.md:1",
+                    }
+                ],
+            )
             repo = make_repo(
                 Path(base),
                 files={
                     "prd/2026-11-22/scope-demo.md": read_fixture("scope-prd.md"),
-                    "plan/2026-11-22-scope-demo/scope-demo.md": read_fixture("scope-plan.md"),
+                    "tech_design/2026-11-22-scope-demo/README.md": downstream,
                 },
+                criteria=criteria,
             )
-            completed = run_cli(repo, "criteria", "plan/2026-11-22-scope-demo/scope-demo.md")
+            completed = run_cli(repo, "criteria", "tech_design/2026-11-22-scope-demo/README.md")
 
             self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
             self.assertIn("S-2 无场景覆盖", completed.stdout)
-            self.assertIn("PLAN-COVERAGE-S", completed.stdout)
+            self.assertIn(CRITERION_ID, completed.stdout)
 
 
 REPO_REQUIRE_FIELD_PARAMS = dict(REPO_PARAMS, require_field=True)
 
-PRD_ONE_SCENARIO = """# PRD
+UPSTREAM_ONE_SCENARIO = """# 上游文档
 
 ## 场景 (Scenarios)
 
@@ -214,9 +261,9 @@ PRD_ONE_SCENARIO = """# PRD
 - 正常路径
 """
 
-PLAN_ONE_CASE_WITH_SCENE = """# Plan
+DOWNSTREAM_ONE_CASE_WITH_SCENE = """# 下游验证文档
 
-## 验证用例 (Verification)
+## 验证用例
 
 ### V-1: 正常路径
 
@@ -224,9 +271,9 @@ PLAN_ONE_CASE_WITH_SCENE = """# Plan
 """
 
 # V-1 的声明位保留,但它自己**没有** `**场景**:` 行(反例)。
-PLAN_ONE_CASE_WITHOUT_SCENE = """# Plan
+DOWNSTREAM_ONE_CASE_WITHOUT_SCENE = """# 下游验证文档
 
-## 验证用例 (Verification)
+## 验证用例
 
 ### V-1: 正常路径
 
@@ -237,20 +284,28 @@ PLAN_ONE_CASE_WITHOUT_SCENE = """# Plan
 class RepoScopeRequireFieldTests(unittest.TestCase):
     """跨层求值路径上的 `require_field`(repo scope)。
 
-    to 侧 = Plan 制品;每个 `V-n` 声明必须自带一条 `**场景**:` 行。
+    下游制品的每个 `V-n` 声明必须自带一条 `**场景**:` 行。
     """
 
-    def _docs(self, plan_text: str) -> list[RepoDocument]:
+    def _docs(self, downstream_text: str) -> list[RepoDocument]:
         return [
-            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
-            RepoDocument("plan", "scope-demo", _doc("plan/scope-demo.md", plan_text)),
+            RepoDocument(
+                "upstream",
+                "scope-demo",
+                _doc("upstream/scope-demo.md", UPSTREAM_ONE_SCENARIO),
+            ),
+            RepoDocument(
+                "downstream",
+                "scope-demo",
+                _doc("downstream/scope-demo.md", downstream_text),
+            ),
         ]
 
     def test_repo_scope_require_field_passes_when_every_case_has_a_scene_line(self):
         result = evaluate_repo(
             [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
-            "plan",
-            self._docs(PLAN_ONE_CASE_WITH_SCENE),
+            "downstream",
+            self._docs(DOWNSTREAM_ONE_CASE_WITH_SCENE),
         )
         self.assertTrue(
             result.passed,
@@ -260,8 +315,8 @@ class RepoScopeRequireFieldTests(unittest.TestCase):
     def test_repo_scope_require_field_fails_and_names_the_case(self):
         result = evaluate_repo(
             [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
-            "plan",
-            self._docs(PLAN_ONE_CASE_WITHOUT_SCENE),
+            "downstream",
+            self._docs(DOWNSTREAM_ONE_CASE_WITHOUT_SCENE),
         )
         self.assertFalse(result.passed, "V-1 没有 `**场景**:` 行 ⇒ 必须失败")
         hits = [
@@ -274,15 +329,17 @@ class RepoScopeRequireFieldTests(unittest.TestCase):
             f"必须报出 V-1 缺少场景行: {[i.message for i in result.failures]}",
         )
         violation = hits[0]
-        self.assertEqual("plan/scope-demo.md", violation.rel)
-        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        self.assertEqual("downstream/scope-demo.md", violation.rel)
+        expected_line = DOWNSTREAM_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
         self.assertEqual(expected_line, violation.line)
-        self.assertIn(f"plan/scope-demo.md:{expected_line}", violation.message)
+        self.assertIn(f"downstream/scope-demo.md:{expected_line}", violation.message)
 
     def test_repo_scope_without_require_field_keeps_the_old_behaviour(self):
         """`require_field` 不出现 ⇒ 跨层行为与旧实现一致(不新增「缺少」违规)。"""
         result = evaluate_repo(
-            [_criterion(REPO_PARAMS)], "plan", self._docs(PLAN_ONE_CASE_WITHOUT_SCENE)
+            [_criterion(REPO_PARAMS)],
+            "downstream",
+            self._docs(DOWNSTREAM_ONE_CASE_WITHOUT_SCENE),
         )
         messages = [item.message for item in result.failures]
         self.assertFalse(
@@ -292,29 +349,33 @@ class RepoScopeRequireFieldTests(unittest.TestCase):
 
 
 class RepoScopeRequireFieldIsolationTests(unittest.TestCase):
-    """`require_field` 在跨层路径上的两个真实缺陷(看板 task-50)。
+    """`require_field` 在跨层路径上的两个真实缺陷。
 
-    缺陷 1:无同 topic 的上游 PRD 时,V 侧检查整段跳过 ⇒ 该 Plan 真空通过。
-    缺陷 2:owners 跨候选制品取并集 ⇒ 同 topic 另一份 Plan 的场景行掩盖本制品的缺失。
+    缺陷 1:无同 topic 的上游文档时,下游侧检查整段跳过 ⇒ 该下游制品真空通过。
+    缺陷 2:owners 跨候选制品取并集 ⇒ 同 topic 另一份下游制品的场景行掩盖本制品的缺失。
     """
 
-    GOOD_REL = "plan/2026-01-01-scope-demo/scope-demo.md"
-    BAD_REL = "plan/2026-02-01-scope-demo/scope-demo.md"
-    ORPHAN_REL = "plan/2026-01-01-probe/probe.md"
+    GOOD_REL = "downstream/2026-01-01-scope-demo/report.md"
+    BAD_REL = "downstream/2026-02-01-scope-demo/report.md"
+    ORPHAN_REL = "downstream/2026-01-01-probe/report.md"
 
     def _same_topic_docs(self, good_text: str, bad_text: str) -> list[RepoDocument]:
         return [
-            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
-            RepoDocument("plan", "scope-demo", _doc(self.GOOD_REL, good_text)),
-            RepoDocument("plan", "scope-demo", _doc(self.BAD_REL, bad_text)),
+            RepoDocument(
+                "upstream",
+                "scope-demo",
+                _doc("upstream/scope-demo.md", UPSTREAM_ONE_SCENARIO),
+            ),
+            RepoDocument("downstream", "scope-demo", _doc(self.GOOD_REL, good_text)),
+            RepoDocument("downstream", "scope-demo", _doc(self.BAD_REL, bad_text)),
         ]
 
-    def test_sibling_plan_cannot_mask_the_missing_scene_line(self) -> None:
-        """AC1:同 topic 两份 Plan,只有一份缺场景行 ⇒ 只指名那一份。"""
+    def test_sibling_downstream_cannot_mask_the_missing_scene_line(self) -> None:
+        """同 topic 两份下游制品,只有一份缺场景行 ⇒ 只指名那一份。"""
         result = evaluate_repo(
             [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
-            "plan",
-            self._same_topic_docs(PLAN_ONE_CASE_WITH_SCENE, PLAN_ONE_CASE_WITHOUT_SCENE),
+            "downstream",
+            self._same_topic_docs(DOWNSTREAM_ONE_CASE_WITH_SCENE, DOWNSTREAM_ONE_CASE_WITHOUT_SCENE),
         )
         hits = [item for item in result.failures if "缺少" in item.message]
         self.assertEqual(
@@ -325,7 +386,7 @@ class RepoScopeRequireFieldIsolationTests(unittest.TestCase):
         violation = hits[0]
         self.assertIn("V-1", violation.message)
         self.assertEqual(self.BAD_REL, violation.rel)
-        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        expected_line = DOWNSTREAM_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
         self.assertEqual(expected_line, violation.line)
         self.assertIn(f"{self.BAD_REL}:{expected_line}", violation.message)
         self.assertTrue(
@@ -333,31 +394,31 @@ class RepoScopeRequireFieldIsolationTests(unittest.TestCase):
             f"另一份制品不得被点名: {[i.message for i in result.failures]}",
         )
 
-    def test_plan_without_same_topic_prd_is_still_checked(self) -> None:
-        """AC2:没有同 topic 上游 PRD 的 Plan 不得真空通过。"""
+    def test_downstream_without_same_topic_upstream_is_still_checked(self) -> None:
+        """没有同 topic 上游文档的下游制品不得真空通过。"""
         docs = [
-            RepoDocument("plan", "probe", _doc(self.ORPHAN_REL, PLAN_ONE_CASE_WITHOUT_SCENE)),
+            RepoDocument("downstream", "probe", _doc(self.ORPHAN_REL, DOWNSTREAM_ONE_CASE_WITHOUT_SCENE)),
         ]
-        result = evaluate_repo([_criterion(REPO_REQUIRE_FIELD_PARAMS)], "plan", docs)
+        result = evaluate_repo([_criterion(REPO_REQUIRE_FIELD_PARAMS)], "downstream", docs)
         hits = [item for item in result.failures if "缺少" in item.message]
         self.assertEqual(
             1,
             len(hits),
-            f"无上游 PRD 时 V 侧检查也必须执行: {[i.message for i in result.failures]}",
+            f"无上游时下游侧检查也必须执行: {[i.message for i in result.failures]}",
         )
         violation = hits[0]
         self.assertIn("V-1", violation.message)
         self.assertEqual(self.ORPHAN_REL, violation.rel)
-        expected_line = PLAN_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
+        expected_line = DOWNSTREAM_ONE_CASE_WITHOUT_SCENE.split("\n").index("### V-1: 正常路径") + 1
         self.assertEqual(expected_line, violation.line)
         self.assertIn(f"{self.ORPHAN_REL}:{expected_line}", violation.message)
 
-    def test_every_plan_with_a_scene_line_passes(self) -> None:
-        """AC3:正例 —— 所有 V-n 都有场景行 ⇒ 通过。"""
+    def test_every_downstream_with_a_scene_line_passes(self) -> None:
+        """正例 —— 所有 V-n 都有场景行 ⇒ 通过。"""
         result = evaluate_repo(
             [_criterion(REPO_REQUIRE_FIELD_PARAMS)],
-            "plan",
-            self._same_topic_docs(PLAN_ONE_CASE_WITH_SCENE, PLAN_ONE_CASE_WITH_SCENE),
+            "downstream",
+            self._same_topic_docs(DOWNSTREAM_ONE_CASE_WITH_SCENE, DOWNSTREAM_ONE_CASE_WITH_SCENE),
         )
         self.assertTrue(
             result.passed,
@@ -365,56 +426,74 @@ class RepoScopeRequireFieldIsolationTests(unittest.TestCase):
         )
 
     def test_scene_coverage_on_the_from_side_is_unchanged(self) -> None:
-        """R4:S 侧覆盖语义零回归 —— 没有 Plan 声明场景时仍报「S-1 无场景覆盖」。"""
+        """S 侧覆盖语义零回归 —— 没有下游声明场景时仍报「S-1 无场景覆盖」。"""
         docs = [
-            RepoDocument("prd", "scope-demo", _doc("prd/scope-demo.md", PRD_ONE_SCENARIO)),
             RepoDocument(
-                "plan", "scope-demo", _doc("plan/scope-demo.md", PLAN_ONE_CASE_WITHOUT_SCENE)
+                "upstream",
+                "scope-demo",
+                _doc("upstream/scope-demo.md", UPSTREAM_ONE_SCENARIO),
+            ),
+            RepoDocument(
+                "downstream",
+                "scope-demo",
+                _doc("downstream/scope-demo.md", DOWNSTREAM_ONE_CASE_WITHOUT_SCENE),
             ),
         ]
-        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "downstream", docs)
         messages = [item.message for item in result.failures]
         self.assertTrue(
             any("S-1 无场景覆盖" in message for message in messages),
             f"S 侧覆盖语义不得回归: {messages}",
         )
 
-    def test_orphan_plan_without_require_field_is_not_flagged(self) -> None:
-        """R5:`require_field` 缺席 ⇒ 行为逐字不变(不报「缺少」)。"""
+    def test_orphan_without_require_field_is_not_flagged(self) -> None:
+        """`require_field` 缺席 ⇒ 行为逐字不变(不报「缺少」)。"""
         docs = [
-            RepoDocument("plan", "probe", _doc(self.ORPHAN_REL, PLAN_ONE_CASE_WITHOUT_SCENE)),
+            RepoDocument("downstream", "probe", _doc(self.ORPHAN_REL, DOWNSTREAM_ONE_CASE_WITHOUT_SCENE)),
         ]
-        result = evaluate_repo([_criterion(REPO_PARAMS)], "plan", docs)
+        result = evaluate_repo([_criterion(REPO_PARAMS)], "downstream", docs)
         messages = [item.message for item in result.failures]
         self.assertFalse(
             any("缺少" in message for message in messages),
             f"不要求字段行时不得报「缺少」: {messages}",
         )
 
-    def test_cli_reports_the_orphan_plan_missing_its_scene_line(self) -> None:
-        """AC2 的端到端版:`ssdctl criteria <plan>` 必须点名缺场景行的 V-n。"""
+    def test_cli_reports_orphan_artifact_missing_its_scene_line(self) -> None:
+        """端到端:`ssdctl criteria <td>` 必须点名缺场景行的 V-n(无同 topic 上游也要查)。"""
+        orphan_rel = "tech_design/2026-11-22-probe/README.md"
         with tempfile.TemporaryDirectory() as base:
+            orphan = read_fixture("spec-td-readme.md").rstrip("\n") + (
+                "\n\n## 验证用例\n\n### V-1: 正常路径\n\n**断言归属**: Change #1\n"
+            )
             criteria = make_criteria(
                 Path(base),
-                drop={"PLAN-COVERAGE-S"},
                 extra=[
                     {
-                        "id": "PLAN-COVERAGE-S",
-                        "layer": "plan",
+                        "id": CRITERION_ID,
+                        "layer": "td",
                         "title": "跨层覆盖",
                         "kind": "coverage_complete",
-                        "params": dict(REPO_REQUIRE_FIELD_PARAMS),
+                        "params": {
+                            "from_prefix": "S",
+                            "to_prefix": "V",
+                            "via_field": "场景",
+                            "scope": "repo",
+                            "from_layer": "prd",
+                            "to_layer": "td",
+                            "require_field": True,
+                        },
                         "blocking": True,
-                        "source": "schema/plan.md:44",
+                        "source": "schema/sample.md:1",
                     }
                 ],
             )
             repo = make_repo(
                 Path(base),
-                files={self.ORPHAN_REL: PLAN_ONE_CASE_WITHOUT_SCENE},
+                files={orphan_rel: orphan},
                 criteria=criteria,
             )
-            completed = run_cli(repo, "criteria", self.ORPHAN_REL)
+            completed = run_cli(repo, "criteria", orphan_rel)
+            self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
             self.assertIn(
                 "V-1 缺少 `**场景**:` 行",
                 completed.stdout,

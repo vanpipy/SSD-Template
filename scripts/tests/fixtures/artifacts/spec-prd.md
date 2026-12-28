@@ -1,4 +1,4 @@
-# 样例制品 · trio-prd
+# 样例制品 · spec-prd
 
 > **状态**: Ready
 > **状态主体**: agent:sddctl
@@ -7,7 +7,7 @@
 
 ## 为什么 (Why)
 
-样例 PRD:验证「三件套必须同时进入 Implemented」的三层制品之一。
+样例 PRD:验证 PRD 与 Tech Design 必须同时进入 Implemented 的规格双件之一。
 
 ## 目标 (Goal)
 

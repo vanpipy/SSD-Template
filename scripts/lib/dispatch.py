@@ -12,12 +12,11 @@ from pathlib import Path
 
 from .artifacts import Artifact, parse_status, referenced_ids, section_span
 
-# 上游关系(契约 §7.2):prd 无上游;td 依赖同 topic 的 prd;plan 依赖同 topic 的 td
-# (无 TD 时回退 prd);test-case 依赖同 topic 的 prd + td。
+# 上游关系(契约 §7.2):prd 无上游;td 依赖同 topic 的 prd;
+# test-case 依赖同 topic 的 prd + td。Plan 已退役,不在调度层列表中。
 UPSTREAM_LAYERS: dict[str, tuple[str, ...]] = {
     "prd": (),
     "td": ("prd",),
-    "plan": ("td", "prd"),
     "test-case": ("prd", "td"),
 }
 
@@ -99,8 +98,6 @@ def _convention_candidates(layer: str, topic: str, date: str) -> list[str]:
         return [f"prd/{date}/{topic}.md"]
     if layer == "td":
         return [f"tech_design/{date}-{topic}/"]
-    if layer == "plan":
-        return [f"plan/{date}-{topic}/{topic}.md"]
     if layer == "test-case":
         return [f"test_cases/{date}/{topic}.md"]
     return []
