@@ -558,7 +558,7 @@ def _has_any_artifact(root: str) -> bool:
                 if not _TOPIC_RE.match(entry[:-3]):
                     continue
                 return True
-    for layer in ("tech_design", "plan"):
+    for layer in ("tech_design",):
         base = os.path.join(root, layer)
         if not os.path.isdir(base):
             continue

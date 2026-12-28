@@ -24,7 +24,7 @@
   - 语料中已消失的文档 → 移出清单 (stdout 报告, 由学习流程记录)
 
 语料范围 (通用, 与业务无关):
-  - 目录: prd/ tech_design/ plan/ test_cases/ schema/ (存在才收录, 递归 *.md)
+  - 目录: prd/ tech_design/ test_cases/ schema/ (存在才收录, 递归 *.md; 已退役的 plan/ 不收录)
   - 根级: 全部 *.md (README.md / AGENTS.md / WORKFLOW.md 等入口文档)
   - 不收录: deep/ (本层自身), skills/ scripts/ (流程资产), legacy/ (历史归档)
 
@@ -59,7 +59,7 @@ BEGIN_RE = re.compile(r"^[ \t]*<!--[ \t]*inventory-begin[ \t]*-->[ \t]*$", re.M)
 END_RE = re.compile(r"^[ \t]*<!--[ \t]*inventory-end[ \t]*-->[ \t]*$", re.M)
 
 # 语料目录: 与业务无关的规格层目录, 存在才收录
-CORPUS_DIRS = ("prd", "tech_design", "plan", "test_cases", "schema")
+CORPUS_DIRS = ("prd", "tech_design", "test_cases", "schema")
 
 MD_SUFFIX = ".md"
 
@@ -67,7 +67,6 @@ MD_SUFFIX = ".md"
 DOC_TYPE_BY_DIR = {
     "prd": "PRD",
     "tech_design": "TD",
-    "plan": "Plan",
     "test_cases": "用例",
     "schema": "Schema",
 }

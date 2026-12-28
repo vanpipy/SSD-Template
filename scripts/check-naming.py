@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""check-naming.py —— 目录 / 文件命名与层结构(形状)门禁(`check-naming.sh` 的 Python 端口)。
+"""check-naming.py —— 目录 / 文件命名与层结构(形状)门禁。
 
-本文件是 bash 原件 `scripts/check-naming.sh` 的**逐字节等价**实现:同一 corpus、同一
-`--root` 下,stdout 逐字节相同、退出码相同。唯一的凭据是
-`scripts/tests/fixtures/naming-corpus.json` 里的 golden —— golden 由 **bash 原件**采集
-(原件的 SHA-1 记在 fixture 的 `source_sha1` 里);端口实现**不得**自己生成 golden
-(那是同源污染,验收会被推翻)。
+本文件最初是 bash 原件 `scripts/check-naming.sh` 的逐字节等价 Python 端口。
+P0 起 Plan 层退役: 现行契约只校验 prd/、tech_design/、test_cases/ 三层;
+仓根若仍残留 plan/, 门禁直接判违规(Plan 已退役, 执行工作以 task/ 与事务为权威)。
+因此输出与退役前的 bash 原件不再逐字节一致, fixture `naming-corpus.json` 的 golden
+已按现行契约更新。
 
 端口的硬约束(需求集 phase-b-gate-python-port R-1 / R-2):
   - **单进程**:不 spawn 任何子进程。原件的 `find | sed | sort`、`tr | wc`、`basename`、
@@ -34,10 +34,15 @@ EXIT_USAGE = 2
 TOPIC_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 DATETOPIC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9]+(-[a-z0-9]+)*$")
-DATE_PREFIX_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-")
 
-#: 层目录(扫描顺序与 bash 原件一致)。
-LAYERS = ("prd", "tech_design", "plan", "test_cases")
+#: 现行层目录(扫描顺序沿用原件, 去掉已退役的 plan)。
+LAYERS = ("prd", "tech_design", "test_cases")
+
+#: Plan 层退役后的失败关闭诊断: 只看仓根的真实目录项, 不匹配正文里的 "plan" 字样。
+PLAN_RETIRED_ERR = (
+    "Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留; "
+    "task/ 与事务(transaction)记录是唯一执行工作权威, 请移除它"
+)
 
 #: 层根目录里免于内容校验的两个文件。
 ROOT_DOCS = ("README.md", "_index.md")
@@ -108,13 +113,6 @@ def posix_dirname(path: str) -> str:
     """`dirname`(POSIX 语义):去掉最后一个 `/` 之后的部分;没有 `/` 时返回 `.`。"""
     head, sep, _ = path.rpartition("/")
     return head if sep else "."
-
-
-def split_date_topic(name: str) -> str:
-    """`split_date_topic()` 的等价实现:匹配日期前缀时输出 `date topic`,否则无输出。"""
-    if DATE_PREFIX_RE.match(name):
-        return f"{name[:10]} {name[11:]}"
-    return ""
 
 
 def find_md_files(layer_dir: Path) -> list[str]:
@@ -247,23 +245,6 @@ def scan_layer(root: Path, layer: str, reporter: Reporter, counters: dict[str, i
                 reporter.err(f"Tech Design 目录名必须为 {{YYYY-MM-DD}}-{{topic}}: tech_design/{pdir}")
                 continue
             counters["artifacts"] += 1
-        elif layer == "plan":
-            pdir = parent.split("/")[0]
-            if depth != 2:
-                reporter.err(
-                    "形状错误: plan/ 下只允许 {YYYY-MM-DD}-{topic}/{topic}.md 三级结构, "
-                    f"实际深度 {depth}: plan/{rel}"
-                )
-                continue
-            if not DATETOPIC_RE.fullmatch(pdir):
-                reporter.err(f"Plan 目录名必须为 {{YYYY-MM-DD}}-{{topic}}: plan/{pdir}")
-                continue
-            fields = split_date_topic(pdir).split(" ")
-            ptopic = fields[1] if len(fields) > 1 else ""
-            if stem != ptopic:
-                reporter.err(f"Plan 文件名必须等于目录 topic(目录 {pdir}): plan/{rel}")
-                continue
-            counters["artifacts"] += 1
         elif layer == "test_cases":
             if depth != 2:
                 reporter.err(
@@ -317,13 +298,6 @@ def check_single_file(
             reporter.err(
                 "形状错误: tech_design/ 下只允许 {YYYY-MM-DD}-{topic}/*.md 两级结构: "
                 f"{trel}"
-            )
-        else:
-            counters["artifacts"] = 1
-    elif layer == "plan":
-        if depth != 2:
-            reporter.err(
-                f"形状错误: plan/ 下只允许 {{YYYY-MM-DD}}-{{topic}}/{{topic}}.md 三级结构: {trel}"
             )
         else:
             counters["artifacts"] = 1
@@ -400,7 +374,11 @@ def main(argv: list[str]) -> int:
     reporter = Reporter(json_mode)
     counters = {"files": 0, "artifacts": 0}
 
-    if target:
+    # --- Plan 层已退役: 仓根的真实 plan/ 目录或同名残留一律失败关闭 ---
+    plan_retired = os.path.lexists(os.path.join(str(root), "plan"))
+    if plan_retired:
+        reporter.err(PLAN_RETIRED_ERR)
+    elif target:
         # 相对 TARGET 时,原件的 `trel` 就是去掉 `$ROOT/` 前缀后的 TARGET 本身。
         trel = target
         layer = trel.split("/")[0]
@@ -425,7 +403,7 @@ def main(argv: list[str]) -> int:
             scan_layer(root, layer, reporter, counters)
 
     # --- M6: 全仓没有任何规格产物 ---
-    if not target and counters["files"] == 0:
+    if not plan_retired and not target and counters["files"] == 0:
         reporter.err("本仓没有任何规格产物,门禁无从校验")
 
     if not reporter.errors:

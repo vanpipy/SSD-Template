@@ -3,8 +3,9 @@
 守的是**能红的那些判据**:判定方不可手改、判据项的「要求」列必须逐字等于判据 title、
 判据项 id 必须落在本层判据集内、清单文件缺失 = 违规、判据集缺失 = 用法/环境错误(退 2 而不是 1)。
 
-夹具是**自造**的:从 `schema/criteria.json` 现生成四份清单,所以本测试不依赖仓内真实
-清单文件的内容(仓内清单由同一次判据同步改动维护,不该让单测跟着抖)。
+夹具是**自造**的:从 `schema/criteria.json` 现生成三份启用层的清单(PRD、Tech Design、
+Test Case; Plan 已退役),所以本测试不依赖仓内真实清单文件的内容(仓内清单由同一次
+判据同步改动维护,不该让单测跟着抖)。
 """
 from __future__ import annotations
 
@@ -23,7 +24,6 @@ CRITERIA = REPO / "schema" / "criteria.json"
 LAYERS = (
     ("PRD", "prd-checklist.md", "prd"),
     ("TD", "tech_design-checklist.md", "td"),
-    ("PLAN", "plan-checklist.md", "plan"),
     ("TC", "test_case-checklist.md", "test-case"),
 )
 
@@ -57,7 +57,7 @@ def _checklist_text(code: str, rows: list[tuple[str, str]]) -> str:
 
 
 def _build_repo(root: Path) -> None:
-    """把判据集 + 四份自造清单铺到临时仓根。"""
+    """把判据集 + 三份自造清单铺到临时仓根。"""
     schema = root / "schema"
     schema.mkdir(parents=True, exist_ok=True)
     data = json.loads(CRITERIA.read_text(encoding="utf-8"))
@@ -114,7 +114,19 @@ class ChecklistGateTest(unittest.TestCase):
     def test_clean_fixture_passes(self) -> None:
         result = _run(self.root)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS", result.stdout)
+        self.assertIn("PASS: 3 份清单, 0 项不合格", result.stdout)
+
+    def test_retired_plan_checklist_is_not_validated(self) -> None:
+        """Plan 已退役: schema/plan-checklist.md 即使残留且内容错乱, 也不纳入校验。"""
+        (self.root / "schema" / "plan-checklist.md").write_text(
+            "# 旧 Plan 清单\n\n| PLAN-NOT-A-REAL-ID | 判据项 | 已退役内容 | 人工 |\n",
+            encoding="utf-8",
+        )
+        result = _run(self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS: 3 份清单, 0 项不合格", result.stdout)
+        self.assertNotIn("plan-checklist.md", result.stdout + result.stderr)
+        self.assertNotIn("PLAN-NOT-A-REAL-ID", result.stdout + result.stderr)
 
     def test_missing_criteria_is_usage_error(self) -> None:
         """判据集缺失 = 环境错误 ⇒ 退 2(不是 1)。"""
@@ -192,7 +204,7 @@ class ChecklistGateTest(unittest.TestCase):
             self.assertNotIn(forbidden, source, f"门禁不得依赖库: {forbidden}")
 
     def test_repo_checklists_are_consistent(self) -> None:
-        """真仓当前的四份清单与判据集一致(与 `ssdctl gate` 同一条判据)。"""
+        """真仓当前的三份启用层清单与判据集一致(与 `ssdctl gate` 同一条判据)。"""
         result = _run(REPO)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

@@ -2,9 +2,11 @@
 """sync-stats.py — regenerate the derived spec statistics in root README.md.
 
 The only write target is the block between ``<!-- prd-stats:begin -->`` and
-``<!-- prd-stats:end -->``. Inputs are the four artifact layers actually present
-in the repo; external inputs live in ``transaction/`` and are listed by
-``ssdctl transaction scan`` instead of being mirrored into a ledger here.
+``<!-- prd-stats:end -->``. Inputs are the active artifact layers actually present
+in the repo: PRD, Tech Design and the optional independent Test Case. The retired
+Plan layer is neither counted nor rendered. External inputs live in
+``transaction/`` and are listed by ``ssdctl transaction scan`` instead of being
+mirrored into a ledger here.
 
 CLI: ``--json`` / ``--root DIR`` / ``--check``.
 Exit 0 = in sync (or updated); 1 = drift under --check; 2 = usage/environment.
@@ -237,7 +239,7 @@ class Reporter:
 
 
 # ---------------------------------------------------------------------------
-# 各层计数(与原件的四个扫描循环同构)
+# 各层计数(PRD / Tech Design / Test Case 三个现行制品层)
 # ---------------------------------------------------------------------------
 
 
@@ -286,18 +288,6 @@ def _count_layer(
                 continue
             counts["total"] += 1
             _bump(counts, read_state(readme))
-    elif layer == "plan":
-        for path in sorted(layer_dir.glob("*/"), key=_codepoint_key):
-            if not path.is_dir():
-                continue
-            name = path.name
-            if not DATETOPIC_RE.fullmatch(name):
-                continue
-            plan_file = path / (name[11:] + ".md")
-            if not plan_file.is_file():
-                continue
-            counts["total"] += 1
-            _bump(counts, read_state(plan_file))
     elif layer == "test_cases":
         for path in sorted(layer_dir.glob("*/*.md"), key=_codepoint_key):
             if not path.is_file():
@@ -377,7 +367,6 @@ def _count_matrix_edges(lines: list[str]) -> tuple[int, int]:
 def _stats_body(
     prd: dict[str, int],
     td: dict[str, int],
-    plan: dict[str, int],
     test: dict[str, int],
     edges: int,
     chains: int,
@@ -392,8 +381,7 @@ def _stats_body(
         "|------|------|:---:|---------|\n"
         f"| Layer 1 | PRD | {prd['total']} | {_distribution(prd)} |\n"
         f"| Layer 2 | Tech Design | {td['total']} | {_distribution(td)} |\n"
-        f"| Layer 3 | Plan | {plan['total']} | {_distribution(plan)} |\n"
-        f"| Layer 4 | Test | {test['total']} | {_distribution(test)} |\n"
+        f"| 可选独立 | Test Case | {test['total']} | {_distribution(test)} |\n"
         f"| 全局 | PRD关联矩阵 | {edges} 条边 | 演进链 {chains} 条 |"
     )
 
@@ -454,7 +442,6 @@ def main(argv: list[str]) -> int:
     # --- 各层计数 ---
     prd = _count_layer(root, "prd", reporter)
     td = _count_layer(root, "tech_design", reporter)
-    plan = _count_layer(root, "plan", reporter)
     test = _count_layer(root, "test_cases", reporter)
 
     # --- 生成统计块 ---
@@ -468,7 +455,7 @@ def main(argv: list[str]) -> int:
         readme_lines = _split_lines(readme_text)
         edges, chains = _count_matrix_edges(readme_lines)
 
-    body = _stats_body(prd, td, plan, test, edges, chains)
+    body = _stats_body(prd, td, test, edges, chains)
 
     begin_marker = "<!-- prd-stats:begin -->"
     end_marker = "<!-- prd-stats:end -->"
@@ -496,7 +483,7 @@ def main(argv: list[str]) -> int:
         if old_body == body:
             reporter.ok(
                 f"规格统计无变化 (PRD {prd['total']} / TD {td['total']} / "
-                f"Plan {plan['total']} / Test {test['total']})"
+                f"Test {test['total']})"
             )
         elif check_mode:
             reporter.err("README.md 规格统计块已过期 — 请运行 `scripts/sync-stats.py` 重新生成")
@@ -520,7 +507,7 @@ def main(argv: list[str]) -> int:
             _write_text(readme, merged)
             reporter.ok(
                 f"统计回写: README.md 规格统计已更新 (PRD {prd['total']} / TD {td['total']} / "
-                f"Plan {plan['total']} / Test {test['total']})"
+                f"Test {test['total']})"
             )
 
     error_count = len(reporter.errors)
@@ -542,7 +529,7 @@ def main(argv: list[str]) -> int:
             f'"error_count":{error_count},'
             f'"warning_count":{warning_count},'
             f'"counts":{{"prd":{prd["total"]},"tech_design":{td["total"]},'
-            f'"plan":{plan["total"]},"test":{test["total"]},"matrix_edges":{edges}}},'
+            f'"test":{test["total"]},"matrix_edges":{edges}}},'
             f'"errors":{json_str_array(reporter.errors)},'
             f'"warnings":{json_str_array(reporter.warnings)},'
             f'"notes":{json_str_array(reporter.notes)}'

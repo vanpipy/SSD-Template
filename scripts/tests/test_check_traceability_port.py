@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""check-traceability 门禁的 Python 端口 vs bash 原件 —— 等价性测试。
+"""check-traceability 门禁的现行契约测试(PRD↔Tech Design 与 Test Case 追溯)。
 
-契约：端口等价口径 R-1(归一化后逐字节相同 + 同退出码)
-
-R-1(等价判据)：同一 corpus、同一 `--root` 下，端口与 bash 原件的
-stdout / stderr 归一化后逐字节相同、退出码相同。归一化三类：
+P0 起 Plan 层退役: T2/T3/T4/T11 与全部 Plan 边、级联、引用逻辑移除。
+退役前的 golden 由 bash 原件采集并与端口逐字节差分; P0 后输出契约已改变,
+现行 golden 由当前 Python 端口按新契约重新生成, 不再主张与退役前原件等价。
+归一化三类:
   1. 门禁 basename（`check-*.sh` 与 `check-*.py` 一律归一为 `{GATE}`，
      md-schema 为 `{GATE-md}`）；
   2. 调用前缀（`bash scripts/` 与 `python scripts/` → `{RUN} scripts/`）；
@@ -13,14 +13,12 @@ stdout / stderr 归一化后逐字节相同、退出码相同。归一化三类�
 `check-traceability.py`（JSON `script` 字段、用法文本、错误前缀），
 不得让用户看到指向已删除脚本的用法文本。
 
-本文件同时承担两件事：
-  1. 差分：现场重跑 bash 原件与 Python 端口，逐字节比较
-     （原件被集成阶段删除后自动 skip —— 判据是「脚本原件是否存在」，
-     不是「bash 解释器是否存在」）；
-  2. corpus 契约：仓内 golden（`fixtures/traceability-corpus.json`）
-     由 bash 原件采集，本测试验证端口输出与 golden 一致、golden 的
-     provenance（原件 SHA-1）未漂移、每条规则都有触发用例、标记确实
-     出现在对应输出里，且变异自证（改坏判定后对应反例必须转红）。
+本文件承担：
+  1. 历史差分：退役前的 bash 原件与端口逐字节比较；原件已删除时自动 skip；
+  2. corpus 契约：仓内 golden（`fixtures/traceability-corpus.json`）按现行
+     契约验证端口输出一致、每条规则都有触发用例、标记确实出现在对应输出里，
+     且变异自证（改坏判定后对应反例必须转红）；
+  3. Plan 退役回归：旧 plan/ 制品不被发现、不触发级联，也不是合法 TARGET。
 """
 import hashlib
 import json
@@ -103,12 +101,6 @@ MUTATIONS = [
         "+\\|X$'",
         "t1-scenario-file-short",
         "场景映射表行正则被改坏 → 映射行数统计为 0",
-    ),
-    (
-        "r'\\*\\*参考 Test Cases\\*\\*'",
-        "r'\\*\\*参考 Test Case\\*\\*'",
-        "t11-tc-ref-missing",
-        "参考 Test Cases 行匹配被改坏 → T11 引用校验失效",
     ),
 ]
 
@@ -390,10 +382,6 @@ class CheckTraceabilityPortTest(unittest.TestCase):
 
     def test_mutation_breaks_scenario_mapping_row_rule(self):
         anchor, replacement, case_name, _ = MUTATIONS[3]
-        self._assert_mutation_flips_case(anchor, replacement, case_name)
-
-    def test_mutation_breaks_reference_test_cases_rule(self):
-        anchor, replacement, case_name, _ = MUTATIONS[4]
         self._assert_mutation_flips_case(anchor, replacement, case_name)
 
     def test_mutation_anchors_are_unique(self):

@@ -10,7 +10,10 @@
   - git SHA(随提交内容与时间变化)→ `{SHA0}` / `{HEAD_SHA}` / `{HEAD_SHA7}`;
   - 分支名 → `{BRANCH}`;基线复核天数 → `{AGE}`;
 * 归一化之外的任何一个字节不同即判失败;
-* 新实现必须用新身份(`check-repo-baseline.py`)—— 这是**唯一**允许的差异。
+* 新实现必须用新身份(`check-repo-baseline.py`)—— 这是差分层面的唯一允许差异。
+* P0 契约变更(有意偏离已退役原件):Plan 退役后,`_has_any_artifact()` 不再把
+  `plan/` 当作现行制品层。仓内 baseline-corpus 没有 plan 用例,原有 golden 不变;
+  plan-only 仓由回归用例单独覆盖(见 BaselineArtifactProbeTest),不声称与旧行为等价。
 
 本文件同时承担两件事:
 
@@ -22,6 +25,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -31,6 +35,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 REPO = Path(__file__).resolve().parents[2]
 PORT = REPO / "scripts" / "check-repo-baseline.py"
@@ -443,6 +448,49 @@ class CheckRepoBaselinePortTest(unittest.TestCase):
             "return EXIT_OK",
             "stage-flag",
         )
+
+
+def _load_port_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("check_repo_baseline_under_test", PORT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class BaselineArtifactProbeTest(unittest.TestCase):
+    """P0 回归:制品探测只认现行层(PRD / Tech Design / Test Case),不认退役的 plan/。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.port = _load_port_module()
+
+    def test_retired_plan_only_repo_has_no_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "plan" / "2026-01-01-alpha" / "alpha.md"
+            target.parent.mkdir(parents=True)
+            target.write_text("# 退役计划\n", encoding="utf-8")
+            self.assertFalse(
+                self.port._has_any_artifact(str(root)),
+                "plan/ 已退役,只有它的仓不得再被当作有规格产物",
+            )
+
+    def test_active_layers_still_count_as_artifacts(self) -> None:
+        cases = [
+            ("PRD 文件", "prd/2026-01-01/alpha.md", False),
+            ("Tech Design 目录", "tech_design/2026-01-01-alpha", True),
+            ("Test Case 文件", "test_cases/2026-01-01/alpha.md", False),
+        ]
+        for label, rel, is_dir in cases:
+            with self.subTest(layer=label), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / rel
+                if is_dir:
+                    target.mkdir(parents=True)
+                else:
+                    target.parent.mkdir(parents=True)
+                    target.write_text("# 规格\n", encoding="utf-8")
+                self.assertTrue(self.port._has_any_artifact(tmp))
 
 
 if __name__ == "__main__":
