@@ -25,8 +25,12 @@ Plan 层已退役,不再是规格制品;Test Case 独立于规格生命周期。
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import io
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,6 +48,21 @@ from _support import (
 )
 
 from lib import artifacts, commands, criteria, dispatch
+
+
+def _load_script(filename: str, module_name: str):
+    """只读加载仓内门禁脚本,供镜像测试调用它们的正式读取函数。"""
+    path = REPO_ROOT / "scripts" / filename
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法加载 {filename}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SCHEMA_READER = _load_script("check-md-schema.py", "_mirror_check_md_schema")
+STATS_READER = _load_script("sync-stats.py", "_mirror_sync_stats")
 
 TOPIC = "spec-demo"
 PRD_REL = f"prd/2026-11-22/{TOPIC}.md"
@@ -744,6 +763,227 @@ class DeprecatedCascadeTests(unittest.TestCase):
             self.assertIn(RETIRE_BASIS, status.basis or "", rel)
         self.assertEqual(sha256_of(repo / TC_REL), tc_before, "Implemented 推进不得级联 Test Case")
         self.assertEqual(commands.parse_status((repo / TC_REL).read_text(encoding="utf-8"), TC_REL).state, "Ready")
+
+
+class AdvanceStatusMirrorTests(unittest.TestCase):
+    """Test Case 推进时,状态块与元信息表状态镜像必须一起更新。"""
+
+    KEY_POINTS_REL = f"test_cases/2026-11-22/{TOPIC}-key-points.md"
+    KEY_POINTS = "# spec-demo 要点\n\n## 业务背景\n\n镜像同步。\n\n## 核心测试点\n\n- 状态同步。\n"
+    README = "# 镜像测试仓\n\n<!-- prd-stats:begin -->\n<!-- prd-stats:end -->\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+
+    def _run_tool(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / script), *args],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+    def _assert_canonical_state(self, repo: Path, rel: str, expected: str) -> None:
+        """运行时读取器、门禁读取器、统计读取器与两条真实 CLI 都看见同一状态。"""
+        path = repo / rel
+        text = path.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        self.assertEqual(artifacts.parse_status(text, rel).state, expected)
+        self.assertEqual(artifacts.read_table_fields(lines, rel)["状态"].value, expected)
+        self.assertEqual(SCHEMA_READER.read_meta(lines, "状态"), expected)
+        self.assertEqual(STATS_READER.read_meta_state(path), expected)
+
+        schema = self._run_tool(
+            "check-md-schema.py", "--json", "--root", str(repo), rel
+        )
+        self.assertEqual(schema.returncode, 0, schema.stdout + schema.stderr)
+
+        stats = self._run_tool("sync-stats.py", "--json", "--root", str(repo))
+        self.assertEqual(stats.returncode, 0, stats.stdout + stats.stderr)
+        self.assertEqual(json.loads(stats.stdout)["status"], "pass")
+        rendered = (repo / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"| 可选独立 | Test Case | 1 | {expected} 1 |", rendered)
+
+        checked = self._run_tool(
+            "sync-stats.py", "--json", "--check", "--root", str(repo)
+        )
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        payload = json.loads(checked.stdout)
+        self.assertEqual(payload["status"], "pass")
+        self.assertEqual(payload["counts"]["test"], 1)
+
+    def test_status_mirror_changes_only_the_status_cell_and_is_idempotent(self) -> None:
+        original = (
+            "# Test Case: demo\n\n"
+            "| 字段 | 值 | 必填 | 说明 |\n"
+            "|------|-----|------|------|\n"
+            "| **主题** | demo | ✓ | 保持 |\n"
+            "| **状态** |  Ready  | ✓ | 与状态块同步 |\n"
+            "| **用例总数** | 1 | ✓ | 保持 |\n"
+        )
+        once = artifacts.apply_status_mirror(original, "Deprecated")
+        self.assertEqual(
+            once,
+            original.replace(
+                "| **状态** |  Ready  |", "| **状态** |  Deprecated  |"
+            ),
+        )
+        self.assertEqual(
+            artifacts.apply_status_mirror(once, "Deprecated"), once, "重复写入必须幂等"
+        )
+        with self.assertRaisesRegex(ValueError, "无法同步状态镜像"):
+            artifacts.apply_status_mirror("| **主题** | demo |\n", "Ready")
+
+    def test_direct_test_case_advance_to_ready_syncs_table_for_schema_and_stats(self) -> None:
+        tc_before = read_fixture("retire-test-case.md")
+        tc_before = set_state(tc_before, "Draft", "criteria:TC-SEC-OVERVIEW")
+        tc_before = tc_before.replace("| **状态** | Ready |", "| **状态** | Draft |", 1)
+        self.assertIn("> **状态**: Draft", tc_before)
+        self.assertIn("| **状态** | Draft | ✓ | 与状态块同步 |", tc_before)
+        repo = make_repo(
+            self.base,
+            spec_files(
+                **{
+                    TC_REL: tc_before,
+                    self.KEY_POINTS_REL: self.KEY_POINTS,
+                    "README.md": self.README,
+                }
+            ),
+        )
+
+        result = run_cli(
+            repo,
+            "advance",
+            TC_REL,
+            "--to",
+            "Ready",
+            "--actor",
+            "agent:tc-author",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self._assert_canonical_state(repo, TC_REL, "Ready")
+        tc_after = (repo / TC_REL).read_text(encoding="utf-8")
+        self.assertIn("| **状态** | Ready | ✓ | 与状态块同步 |", tc_after)
+        self.assertIn("> **评审人**: qa-owner", tc_after, "原有复审署名不得被改写")
+
+    def test_prd_to_td_to_test_case_cascade_syncs_table_for_schema_and_stats(self) -> None:
+        repo = make_repo(
+            self.base,
+            spec_files(
+                **{
+                    TD_REL: read_fixture("spec-td-readme.md"),
+                    TC_REL: read_fixture("retire-test-case.md"),
+                    "README.md": self.README,
+                }
+            ),
+        )
+        tc_before = (repo / TC_REL).read_text(encoding="utf-8")
+        self.assertIn("| **状态** | Ready | ✓ | 与状态块同步 |", tc_before)
+
+        result = run_cli(
+            repo,
+            "advance",
+            PRD_REL,
+            "--to",
+            "Deprecated",
+            "--actor",
+            RETIRE_ACTOR,
+            "--external",
+            EXTERNAL_REF,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self._assert_canonical_state(repo, TC_REL, "Deprecated")
+        tc_after = (repo / TC_REL).read_text(encoding="utf-8")
+        self.assertIn("| **状态** | Deprecated | ✓ | 与状态块同步 |", tc_after)
+        self.assertIn("> **评审人**: qa-owner", tc_after, "原有复审署名不得被改写")
+        other_rows_before = [
+            line for line in tc_before.split("\n")
+            if line.startswith("|") and "**状态**" not in line
+        ]
+        other_rows_after = [
+            line for line in tc_after.split("\n")
+            if line.startswith("|") and "**状态**" not in line
+        ]
+        self.assertEqual(other_rows_after, other_rows_before, "状态行之外的表格必须逐字保留")
+        for entry in (PRD_REL, TD_REL):
+            self.assertNotIn("| **状态** |", (repo / entry).read_text(encoding="utf-8"))
+
+    def test_missing_status_mirror_fails_closed_with_zero_writes(self) -> None:
+        tc_without_mirror = "\n".join(
+            line
+            for line in read_fixture("retire-test-case.md").split("\n")
+            if not line.startswith("| **状态** |")
+        )
+        for name, files, args, unchanged in (
+            (
+                "direct-target",
+                {TC_REL: tc_without_mirror},
+                ("advance", TC_REL, "--to", "Ready", "--actor", "agent:tc-author"),
+                (TC_REL,),
+            ),
+            (
+                "direct-empty-review-simulation",
+                {
+                    PRD_REL: read_fixture("spec-prd.md"),
+                    TD_REL: read_fixture("spec-td-readme.md"),
+                    TC_REL: clear_review(tc_without_mirror),
+                },
+                ("advance", TC_REL, "--to", "Ready", "--actor", "agent:tc-author"),
+                (PRD_REL, TD_REL, TC_REL),
+            ),
+            (
+                "cascade-downstream",
+                spec_files(
+                    **{
+                        TD_REL: read_fixture("spec-td-readme.md"),
+                        TC_REL: tc_without_mirror,
+                    }
+                ),
+                (
+                    "advance",
+                    PRD_REL,
+                    "--to",
+                    "Deprecated",
+                    "--actor",
+                    RETIRE_ACTOR,
+                    "--external",
+                    EXTERNAL_REF,
+                ),
+                (PRD_REL, TD_REL, TC_REL),
+            ),
+        ):
+            with self.subTest(case=name):
+                repo = make_repo(self.base / name, files)
+                before = {rel: sha256_of(repo / rel) for rel in unchanged}
+                absent_before = sorted(
+                    path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file()
+                )
+
+                result = run_cli(repo, *args)
+
+                out = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 1, out)
+                self.assertIn(TC_REL, out)
+                self.assertIn("无法同步状态镜像", out)
+                self.assertNotIn("已推进", out)
+                self.assertEqual(
+                    {rel: sha256_of(repo / rel) for rel in unchanged}, before, "失败必须零写入"
+                )
+                self.assertEqual(
+                    sorted(path.relative_to(repo).as_posix() for path in repo.rglob("*") if path.is_file()),
+                    absent_before,
+                )
 
 
 class RetiredPlanActivePathGuardTests(unittest.TestCase):

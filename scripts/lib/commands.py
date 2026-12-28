@@ -40,6 +40,7 @@ from .artifacts import (
     RetiredPlanContentError,
     apply_review_block,
     apply_status_block,
+    apply_status_mirror,
     discover_artifacts,
     known_issue_ids,
     known_issue_shape_problems,
@@ -898,13 +899,34 @@ class _AdvanceMark:
     method: str
 
 
+def _apply_advance_status(
+    text: str,
+    layer: str,
+    state: str,
+    subject: str,
+    timestamp: str,
+    basis: str,
+) -> str:
+    """写入状态块;Test Case 另同步元信息表镜像,其他层只写状态块。"""
+    text = apply_status_block(
+        text, render_status_block(state, subject, timestamp, basis)
+    )
+    if layer == "test-case":
+        return apply_status_mirror(text, state)
+    return text
+
+
 def _render_advance_text(
     artifact: Artifact, original: str, basis: list[str], mark: _AdvanceMark
 ) -> tuple[str, str]:
     """渲染单个制品的推进结果;已签名的复审块原样保留,空复审块由机器填写。"""
-    text = apply_status_block(
+    text = _apply_advance_status(
         original,
-        render_status_block(mark.state, mark.subject, mark.timestamp, ",".join(basis)),
+        artifact.layer,
+        mark.state,
+        mark.subject,
+        mark.timestamp,
+        ",".join(basis),
     )
     if parse_review(text, artifact.rel).reviewer:
         return text, "原样保留(复审块已有署名,机器不覆盖)"
@@ -1073,10 +1095,19 @@ def cmd_advance(root: Path, args) -> int:
     # 机器写复审块之前就失败 ⇒ 机器永远走不到写复审块那一步(死锁)。
     # 复算只改内存里的文本,失败仍然是零文件改动。
     if machine_writes_review:
-        simulated_text = apply_status_block(
-            original_text,
-            render_status_block(target_state, subject, timestamp, criteria_basis or ""),
-        )
+        try:
+            simulated_text = _apply_advance_status(
+                original_text,
+                artifact.layer,
+                target_state,
+                subject,
+                timestamp,
+                criteria_basis or "",
+            )
+        except ValueError as exc:
+            print(f"✗ 不允许推进 {artifact.rel} → {target_state}: {exc}", file=sys.stderr)
+            print("  (目标文件未做任何修改)", file=sys.stderr)
+            return EXIT_FAIL
         simulated_text = apply_review_block(
             simulated_text, render_review_block(reviewer, review_date, conclusion, method)
         )
@@ -1202,6 +1233,16 @@ def cmd_advance(root: Path, args) -> int:
 
     if not basis_items:
         problems.append("没有可用授权来源(判据没有可引用的授权,也没有 external: 依据)")
+
+    # Test Case 的状态镜像必须可写:缺失时在写盘前拒绝,不能留下
+    # 「状态块说已推进、元信息表仍停在旧态」的半写结果。
+    for item in [artifact] + cascade_targets:
+        if item.layer != "test-case":
+            continue
+        try:
+            apply_status_mirror(_entry_text(root, item), target_state)
+        except ValueError as exc:
+            problems.append(f"制品 {item.rel}: {exc}")
 
     if problems:
         print(f"✗ 不允许推进 {artifact.rel} → {target_state}:", file=sys.stderr)

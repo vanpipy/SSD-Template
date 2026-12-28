@@ -457,6 +457,35 @@ def apply_status_block(text: str, block: list[str]) -> str:
     return "\n".join(lines[:index] + block + lines[end:])
 
 
+def apply_status_mirror(text: str, state: str) -> str:
+    """把 Test Case 元信息表的 `| **状态** | ... |` 镜像改成 state。
+
+    check-md-schema 与 sync-stats 只读表格里的状态,所以 Test Case 推进时
+    必须在状态块之外同步这一格。只替换取值格的内容,保留格内外原有空白、
+    其余列和行尾;没有状态行时抛 ValueError,让调用方在写盘前拒绝推进。
+    """
+    lines = split_lines(text)
+    found = False
+    for position, line in enumerate(lines):
+        if not line.startswith("|"):
+            continue
+        cells = line.split("|")
+        if len(cells) < 3 or cells[1].strip(" \t").replace("*", "") != "状态":
+            continue
+        found = True
+        cell = cells[2]
+        if cell.strip(" \t"):
+            leading = cell[: len(cell) - len(cell.lstrip(" \t"))]
+            trailing = cell[len(cell.rstrip(" \t")) :]
+            cells[2] = f"{leading}{state}{trailing}"
+        else:
+            cells[2] = f" {state} "
+        lines[position] = "|".join(cells)
+    if not found:
+        raise ValueError("Test Case 元信息表缺少 `| **状态** | <值> |` 行,无法同步状态镜像")
+    return "\n".join(lines)
+
+
 def render_review_block(
     reviewer: str,
     review_date: str,
