@@ -1,6 +1,6 @@
 # Transaction：外部输入与系统输出
 
-`transaction/` 记录系统与外部之间的一次往返。它不是规格层：PRD、Tech Design、Plan 仍分别落在 `prd/`、`tech_design/`、`plan/`；事务状态也不等于任何制品状态或任务状态。
+`transaction/` 记录系统与外部之间的一次往返，是工作授权与对外答复的追加记录，不是规格层：生命周期规格只有落在 `prd/` 的 PRD 与落在 `tech_design/` 的 Tech Design；可选独立测试用例在 `test_cases/`，不参与授权。事务状态不等于任何规格或任务状态；只有这里的 `out/dispatch` / `out/continue` 能把 `task/` 中的工作定义纳入授权。
 
 ## 文件与序号
 

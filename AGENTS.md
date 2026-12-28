@@ -8,7 +8,7 @@
 
 ## 1. 仓库
 
-本仓永远是规格真源，只存规格与计划。关联外部代码仓时登记在 §1.1；不关联时表内只保留 A 行，并按 §1.6 写“0 代码仓”声明。
+本仓永远是规格真源，只存规格与过程契约。关联外部代码仓时登记在 §1.1；不关联时表内只保留 A 行，并按 §1.6 写“0 代码仓”声明。原实施计划层已退役，仓内不再生产、引用或校验实施计划制品；工作直接由事务授权并定义在 `task/`。
 
 ### 1.1 仓库清单
 
@@ -22,9 +22,9 @@
 
 ### 1.2 跨仓库引用约定
 
-- 本仓内引用写仓内相对路径：`schema/...`、`prd/...`、`tech_design/...`、`plan/...`。
+- 本仓内引用写仓内相对路径：`schema/...`、`prd/...`、`tech_design/...`，启用可选测试用例时写 `test_cases/...`。
 - 跨仓引用写 `{标识}/{仓内路径}`。`{标识}` 必须严格匹配 §1.1，路径相对于该仓本地路径，并且必须带仓内顶层模块或目录前缀，例如 `{B}/service/...`。
-- 不得使用口语化仓库名，不得假设外部仓有 `src/`、`cmd/`、`pkg/`、`internal/` 等目录。多仓 Plan 的 Change 分组见 §1.5。
+- 不得使用口语化仓库名，不得假设外部仓有 `src/`、`cmd/`、`pkg/`、`internal/` 等目录。跨仓交付与验证边界见 §1.5。
 
 ### 1.3 代码仓的本地 AGENTS
 
@@ -43,17 +43,13 @@
 2. 补齐每个非 A 行：`[[ -d <本地路径> ]] || git clone <Git URL> <本地路径>`。表内只有 A 行时跳过本步。
 3. 用 `ls -la ..` 确认本地目录布局与 §1.1 对应；引用随后可按 §1.2 启用。
 
-### 1.5 多仓 Plan 编排
+### 1.5 外部代码仓交付与验证
 
-没有外部代码仓时不分组，Change 直接列在 `## 变更清单` 下。有关联代码仓时：
+本仓的 PRD 与 Tech Design 描述期望行为、约束与可验证结果；它们不替外部代码仓排任务或保存实现状态。实施边界由事务授权，具体工作定义在 `task/{transaction-id}/T-{名称}.md`，由外部代码仓的本地 `AGENTS.md` 约束分支、实现、测试与提交。
 
-| 项 | 约定 |
-|----|------|
-| 仓库分组标题 | `#### {标识} 变更`（固定 h4）；组内可用 `>` 引用块说明该仓承担的 KD / V |
-| Change 条目 | `#### Change #N: {标识}/{路径}`，路径必须带 §1.2 的 `{标识}/` 前缀 |
-| 验证用例（V） | **不按仓分组**，按业务场景聚合为 `### V-{n}:`，一个场景可以横跨多仓 |
-
-Change 按仓分组是因为实施约束是仓特定的；V 按场景聚合是为了保证端到端覆盖。`scripts/check-md-schema.py` 接受 `###` 与 `####` 两种 Change 标题，不按嵌套层级判断。
+- 多仓任务的输入、产出与完成条件写清涉及的 `{标识}/{路径}`；写集沿用同一标识，不按仓另建实施分组。
+- TD 的 `V-n` 按业务场景标识期望结果，可横跨多个仓；每个 V 必须在授权任务的执行中实际运行对应检查并提交证据，不能靠静态清单勾选宣称通过。
+- 规格状态、任务状态和工程事实分别记账：任务 `Done` 不写回 TD 的 V 表，也不自动把规格改为 `Implemented`。规格 `Implemented` 只凭外部事实：同主题 PRD 与 Tech Design 同时存在时，对其中尚未 `Implemented` 的规格成对原子推进，已 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 的同伴阻断；只有 PRD 而无同主题 TD 时可单独推进该 PRD。可选 Test Case 独立管理。
 
 ### 1.6 实现基线
 
@@ -90,35 +86,35 @@ Tech Design 的 `## 实现基线` 记录设计所基于的代码现状快照；�
 | 沟通语言 | (待填) |
 | 负责人 | (待填) |
 
-本仓只存规格与计划，不写业务代码。实施在外部代码仓的独立分支进行；人工合并 PR 后，`ssdctl advance` 才能依据外部事实写入 `Implemented`。
+本仓只存规格与过程契约，不写业务代码。实施在任务授权范围内的外部代码仓独立分支进行；人工合并 PR 后，`ssdctl advance` 才能依据外部事实写入 `Implemented`。
 
 ## 3. 使用方式
 
 ### 3.1 工作流
 
 ```text
-原始需求 → PRD → Tech Design → Plan → Ready → 外部代码仓实现与验证
+原始需求 → PRD → Tech Design → Ready → 外部代码仓实现与验证
         → 人工审查 / PR merged → 外部事实 → 规格 Implemented
 ```
 
-- `to-prd` → `to-tech-design` → `to-plan` 产出三层规格；`to-test-cases` 是可选 Layer 4，生命周期独立于三件套。
+- `to-prd` → `to-tech-design` 产出规格；`to-test-cases` 是可选的独立测试用例集，不是必填规格，也不依赖任务或规格进度。
 - 有至少一个关联代码仓时进入实现；0 代码仓项目的规格停留在 `Ready`。规格 `Ready` ≠ 代码已实现。
 - 工作流、完成判据、状态机与外部事实要求分别见 `WORKFLOW.md` §3、§4、§5、§8。
 
 ### 3.2 目录与命名
 
-- `prd/{YYYY-MM-DD}/{topic}.md`；`tech_design/{YYYY-MM-DD}-{topic}/`；`plan/{YYYY-MM-DD}-{topic}/{topic}.md`；可选 Layer 4 为 `test_cases/{YYYY-MM-DD}/{topic}.md`（允许 `-smoke` / `-key-points` 后缀）。
+- `prd/{YYYY-MM-DD}/{topic}.md`；`tech_design/{YYYY-MM-DD}-{topic}/`；可选独立测试用例为 `test_cases/{YYYY-MM-DD}/{topic}.md`（允许 `-smoke` / `-key-points` 后缀）。
 - 外部输入与系统输出的追加记录位于 `transaction/{YYYY-MM-DD}-{name}-{NN}-{in|out}.md`；`{YYYY-MM-DD}-{name}` 是稳定事务标识，`NN` 是两方向共用的递增序号（可跳号，不复用）。它不是规格层，格式与五态见 [transaction/README.md](transaction/README.md) 与 [schema/transaction.md](schema/transaction.md)。
 - 工作定义位于 `task/{transaction-id}/T-{名称}.md`，只写目的、输入、产出、完成条件、依赖与写集，不写状态；状态由 `.swarm/runtime/task-events.jsonl` 的事件回放派生。格式见 [task/README.md](task/README.md) 与 [schema/task.md](schema/task.md)。
-- `topic` 只允许 `^[a-z0-9]+(-[a-z0-9]+)*$`。Tech Design 与 Plan 目录必须带日期前缀；层根只允许 `README.md` 与 `_index.md`。
+- `topic` 只允许 `^[a-z0-9]+(-[a-z0-9]+)*$`。Tech Design 目录必须带日期前缀；层根只允许 `README.md` 与 `_index.md`。不得新建已退役层的目录、模板、skill 或引用。
 - Tech Design 默认 **v4**：`README.md`、`ards.md`、`apis.md`、`data-model.md`。v3 六子文件仅用于存量或显式 opt-in，模板在 `schema/tech_design/` 与 `schema/tech_design/v3/`。
-- Tech Design 引用 PRD 写 `../../prd/{date}/{topic}.md`，Plan 引用 Tech Design 写 `../../tech_design/{date}-{topic}/`；完整追溯规则见 `WORKFLOW.md` §4，字段与模板见 `schema/**`。
+- Tech Design 引用 PRD 写 `../../prd/{date}/{topic}.md`，上游 PRD 关联 Tech Design 写 `tech_design/{date}-{topic}/`；完整追溯、V 用例与实跑证据规则见 `WORKFLOW.md` §4，字段与模板见 `schema/**`。
 
 ### 3.3 状态与署名
 
 - 规格状态只有 `Draft` / `Ready` / `Implemented` / `Deprecated`，不得自造；任务与事务状态是另一条轴，见 `WORKFLOW.md` §2 与 §7。不存在 `Implementing` 中间态。
 - `Draft` 由产出者写入初始状态块（后三行可省）。`Ready` 只在全部 `blocking:true` 判据通过且上游就绪后由 `ssdctl advance` 写入；失败的非阻断项必须在复审段写明对应判据 id。agent 的权限天花板是 `Ready`，`Implemented` 只依据外部事实。
-- 状态推进与复审块只能由 `advance` 代写，不得手改；`--to` 不含 `Draft`，`verify` 回读状态块与复审块是否自洽，`advance --dry-run` 只做推进预演而不写盘。复审块非空时 `advance` 原样保留。`Implemented` 对 PRD / Tech Design / Plan 三件套同时生效；`Deprecated` 仅凭 `external:` 依据，并级联到引用它的下游 TD / Plan / Test Case。
+- 状态推进与复审块只能由 `advance` 代写，不得手改；`--to` 不含 `Draft`，`verify` 回读状态块与复审块是否自洽，`advance --dry-run` 只做推进预演而不写盘。复审块非空时 `advance` 原样保留。PRD 与 Tech Design 的 `Implemented` 只凭对应外部事实：同主题 PRD + TD 同时存在时，成对原子推进其中尚未 `Implemented` 的规格，不得只改一份，已是 `Implemented` 的同伴不改写，`Draft` / `Deprecated` 的同伴阻断推进；只有 PRD 而无同主题 TD 时，单独 PRD 仍可进入 `Implemented`。可选 Test Case 按其独立生命周期处理，不参与联动。`Deprecated` 仅凭 `external:` 依据，并级联到引用它且仍存在的下游 TD / Test Case，缺失的可选制品不补建。
 - `human:` 前缀和人工 handle 只能由人自己写；agent 一律署 `agent:<id>`，不得代填人名或伪称“人工介入”。`--actor` 只接受 `agent:<id>`；`--external <ref>` 提供外部依据，也可写在制品正文的 `external:` token 中。状态机与字段全文见 `WORKFLOW.md` §5。
 
 ### 3.4 门禁与校验
@@ -130,10 +126,10 @@ Tech Design 的 `## 实现基线` 记录设计所基于的代码现状快照；�
 
 ### 3.5 禁止行为
 
-- 不修改 `schema/**` 模板（除非显式要求更新规范）；不在 Plan 中写完整实现代码；不遗漏 PRD 场景、反向场景或给定 / 当 / 然后映射；不省略 `tech_design/`、`plan/` 的日期前缀。
+- 不修改 `schema/**` 模板（除非显式要求更新规范）；不恢复或新建已退役层来承载工作；不遗漏 PRD 场景、反向场景或给定 / 当 / 然后映射；不省略 `tech_design/` 的日期前缀。
 - 不手改状态块、复审块、任务事件账本或派生区块；任务文件不含状态格。不绕过 `ssdctl` 追加任务事件或绕过判据推进状态；自主流水线按 `WORKFLOW.md` §6 调用 `ssdctl` 不受此限。
 - 不冒充人工：agent 不写 `human:` 前缀、不代填人名、不把评审方式写成“人工介入”；`Implemented` 和 `Deprecated` 只能凭外部事实，不得凭推断写终态。
-- 不把规格 `Ready` 当成代码已实现；不以聊天、任务标题或任务板补齐需求；不越出任务写集或修改他人制品。
+- 不把规格 `Ready` 当成代码已实现；不把 V 清单或「已完成」报告当成实际执行证据；不以聊天、任务标题或任务板补齐需求；不越出任务写集或修改他人制品。
 - 不执行 `git commit` / `push` 或切换分支；`commit` skill 只产出提交消息与待执行命令，提交、合并与发布由人控制。
 
 ### 3.6 调用示例
@@ -181,18 +177,17 @@ PY="$(bash scripts/ssdctl.sh --python)"
 
 ### 3.7 Skill 清单
 
-skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的宿主自动发现，否则直接读同一批文件。仓内共 8 个：
+skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的宿主自动发现，否则直接读同一批文件。仓内共 7 个：
 
 | # | skill | 作用 |
 |---|-------|------|
 | 1 | `to-prd` | 外部输入 → PRD |
 | 2 | `to-tech-design` | PRD → Tech Design（默认 v4 四子文件） |
-| 3 | `to-plan` | PRD + Tech Design → Plan |
-| 4 | `validate-spec` | 全量校验与证据锚点抽查（不产出制品） |
-| 5 | `to-test-cases` | PRD + TD → 黑盒用例（可选 Layer 4） |
-| 6 | `sync-status` | 四层生命周期编排；状态行仍由 `ssdctl advance` 写 |
-| 7 | `to-deep-understand` | 可选层：深度理解底座 `deep/` |
-| 8 | `commit` | 辅助工具：产出符合仓库约定的 commit message，不执行提交 |
+| 3 | `validate-spec` | 全量校验与证据锚点抽查（不产出制品） |
+| 4 | `to-test-cases` | PRD + TD → 可选独立黑盒用例 |
+| 5 | `sync-status` | 规格生命周期编排；状态行仍由 `ssdctl advance` 写 |
+| 6 | `to-deep-understand` | 可选辅助：深度理解底座 `deep/` |
+| 7 | `commit` | 辅助工具：产出符合仓库约定的 commit message，不执行提交 |
 
 `to-deep-understand` 默认不启用。skill 的 front matter 只保留 `name` 与 `description`；执行细节全在正文。根 README 的统计块由 `scripts/sync-stats.py` 再生，不属于 skill。
 
@@ -205,7 +200,7 @@ skill 定义随仓库放在 `.agents/skills/<name>/SKILL.md`；支持约定的�
 | 流程、状态、任务派发与 DSH 协作边界 | [WORKFLOW.md](WORKFLOW.md) |
 | 仓库操作、跨仓引用、基线、证据锚点 | 本文件 §1 |
 | 机器判据与 blocking 阈值 | [schema/criteria.json](schema/criteria.json) |
-| PRD / Tech Design / Plan / 用例模板 | [schema/](schema/) |
+| PRD / Tech Design / 可选测试用例模板 | [schema/](schema/) |
 | 脚本职责、调用形态与退出码 | [scripts/README.md](scripts/README.md) |
 | 历史代际 | `git log --all -- <path>` |
 

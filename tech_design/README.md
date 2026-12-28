@@ -21,7 +21,7 @@ tech_design/
 
 | 文件 | 职责 | 必填 |
 |------|------|------|
-| README.md | 摘要 + Context(现状边界 / 硬约束 / 软约束) + **场景映射** + 质量保证 + 关联验证用例(V 预分配) | 是 |
+| README.md | 摘要 + Context(现状边界 / 硬约束 / 软约束) + **场景映射** + 质量保证 + 关联验证用例(V 期望与执行证据要求) | 是 |
 | ards.md | 探索深度声明 + 方向选择与方案对比 + OQ / Spikes / Pivot + KD-{n} 锚点 + 现状 Gap + 风险 | 是 |
 | apis.md | 接口契约(全响应变体) + 枚举速查 + 组装规则 + 时序图(SYS-{n} / MOD-{n}) | 是 |
 | data-model.md | ER 图(`erDiagram`)+ 数据结构明细 | 是 |
@@ -78,4 +78,4 @@ Tech Design 的 `## 实现基线` 段记录设计所基于的代码现状快照�
 
 ## 下一步
 
-基于 Ready Tech Design,产出 `plan/{YYYY-MM-DD}-{topic}/{topic}.md`(见 [plan/README.md](../plan/README.md))。
+基于 Ready Tech Design，在授权事务中把要交付的行为、完成条件与 V 验证证据要求写进 `task/`，经 `dispatch` / `continue` 后由执行者认领并实跑。工作分解由任务定义直接承载，不另设计划制品，也不把执行结果回写成规格里的进度表；任务字段见 [task/README.md](../task/README.md)，事务与任务契约见 [WORKFLOW.md](../WORKFLOW.md) §7。

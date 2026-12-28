@@ -12,12 +12,12 @@ description: >-
 
 从 Ready 状态的 PRD + Tech Design 生成结构化黑盒测试用例（Markdown，模板 `schema/test_case.md`），产出到 `test_cases/{YYYY-MM-DD}/`。
 
-> **前缀路由**：README 登记表 `TEST-*` 前缀条目以本 skill 为流水线入口。外部输入通过 `transaction append --direction in` 记录，可作为转化为 Layer 4 用例的输入；元信息「来源」行引用 Transaction 记录或上游 PRD。
+> **前缀路由**：README 登记表 `TEST-*` 前缀条目以本 skill 为流水线入口。外部输入通过 `transaction append --direction in` 记录，可作为转化为黑盒测试用例的输入；元信息「来源」行引用 Transaction 记录或上游 PRD。
 
 > **v2.1 机制对齐（2026-08-06）**：
 > - 输出口径由 YAML 改为 **Markdown**（对齐全部存量与判据校验）
-> - 状态枚举与三件套统一：**Draft / Ready / Implemented / Deprecated**（独立生命周期，不与三件套联动）
-> - 层定位：来源 = **PRD + Tech Design**；产出是 **Plan 的参考比照对象**（V 用例 ↔ TC 用例同主题互为参照）
+> - 状态枚举与规格统一：**Draft / Ready / Implemented / Deprecated**（独立生命周期，不参与 PRD/TD 的成对推进，也不因规格合并自动完成）
+> - 制品定位：来源 = **PRD + Tech Design**；产出是**可选的独立黑盒测试用例**，不是规格对成员，也不是任务或交付的前置条件。PRD/TD 中的 V 验证口径只作设计参照，TC 的执行事实得自己取得
 > - Step 6 收尾强制：`bash scripts/ssdctl.sh criteria test_cases/{date}/{topic}.md` 判据校验 + 索引再生成
 
 > **v2.3 覆盖强化（2026-08-07，pay-voice 审计教训）**：
@@ -79,7 +79,7 @@ Step 6: Writing             → 输出 Markdown 用例 + 要点 + 索引再生�
 - **复审块 4 行**（`评审人` / `评审日期` / `评审结论` / `评审方式`）由 agent 起草自评: `评审人` 写 `agent:<id>`，`评审方式` 写 `自动判据`; **agent 绝不写 `human:` 前缀，也不代填人名**。
 - **状态块永远由 `ssdctl advance` 写**; skill 与 agent 都不手改状态行，也不教人手改。
 
-## 状态机（与三件套同枚举，独立生命周期）
+## 状态机（与规格同枚举，独立生命周期）
 
 | 转换 | 条件 |
 |------|------|
@@ -97,9 +97,9 @@ Step 6: Writing             → 输出 Markdown 用例 + 要点 + 索引再生�
 
 > 确认是**人工可选介入**的一种形式，不是推进状态的前提：状态推进由判据与 `ssdctl advance` 决定。
 
-### 产出元信息 (7 必填 + 3 可选, 与 schema/test_case.md 对齐)
+### 产出元信息 (7 必填 + 2 可选, 与 schema/test_case.md 对齐)
 
-Step 6 写用例文档时, 元信息表必须与 `schema/test_case.md` 的 10 行逐字对齐: **7 行必填**（判据引擎的元信息必填行, 缺一行即 exit 1）+ **3 行可选**（有则填, 无则留空或删整行）。
+Step 6 写用例文档时, 元信息表必须与 `schema/test_case.md` 的 9 行逐字对齐: **7 行必填**（判据引擎的元信息必填行, 缺一行即 exit 1）+ **2 行可选**（有则填, 无则留空或删整行）。
 
 | 字段 | 必填 | 取值 |
 |------|------|------|
@@ -111,12 +111,11 @@ Step 6 写用例文档时, 元信息表必须与 `schema/test_case.md` 的 10 �
 | 状态 | ✓ | `Draft` / `Ready` / `Implemented` / `Deprecated`（取值由 `ssdctl advance` 代写）|
 | 用例总数 | ✓ | 本文件用例总数（主 + 冒烟合计）|
 | 来源 Tech Design | 可选 | `tech_design/{date}-{topic}/README.md` |
-| 来源 Plan | 可选 | `plan/{date}-{topic}/{topic}.md` |
 | 最后更新 | 可选 | `YYYY-MM-DD` 真实日期 |
 
 - 字段名严格统一, 判据引擎按字段名抓取值; 顺序不限, 建议按上表顺序。
 - `Ready` / `Implemented` 状态还要求同目录存在 `-key-points.md` 伴生文件（判据校验）。
-- 引用上游场景与用例时用**稳定 ID**: PRD 场景用 `S-n`，Plan 验证用例用 `V-n`；引用不存在的 ID 会被追溯判据判失败。
+- 引用上游时用**稳定 ID**: PRD 场景用 `S-n`，已声明的 Tech Design 验证项用 `V-n`；只引用实际存在的上游 ID，不引用已退役文档或不存在的编号。
 
 ## Anti-Patterns
 
@@ -178,6 +177,5 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 ## Related Skills
 
 - `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md`：上游输入（来源方向）
-- `.agents/skills/to-plan/SKILL.md`：下游消费方。Plan 编制时以本层 Ready 用例集为参考比照（Plan 元信息「参考 Test Cases」行，追溯判据校验）；同主题 Plan 已存在时双向核对主题覆盖（V 用例 ↔ TC 用例）
+- `.agents/skills/sync-status/SKILL.md`：生命周期编排。独立处理本层推进；Deprecated 级联 / 复审回退同在那里编排。状态推进由 `ssdctl advance` 执行
 - `.agents/skills/validate-spec/SKILL.md`：全量校验与门禁复核（test_cases 层由 `ssdctl gate` 覆盖）
-- `.agents/skills/sync-status/SKILL.md`：生命周期编排。状态推进由 `ssdctl advance` 执行；Deprecated 级联 / 复审回退同在它那里编排

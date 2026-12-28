@@ -46,7 +46,7 @@
 | GATE-PRD-09 | 模板门禁项 | 「变更记录 (Change Log)」首行是真实日期与真实变更描述 | 人工 |
 | GATE-PRD-10 | 脚本项 | `scripts/check-md-schema.py` — 校验 PRD 产物的必填段、状态块、复审块与场景格式 | 机器 |
 | GATE-PRD-11 | 脚本项 | `scripts/check-naming.py` — 校验仓内目录与文件的命名规范 | 机器 |
-| GATE-PRD-12 | 脚本项 | `scripts/check-traceability.py` — 校验 PRD 场景与下游 TD / Plan 的双向追溯覆盖 | 机器 |
+| GATE-PRD-12 | 脚本项 | `scripts/check-traceability.py` — 校验 PRD 场景与下游 Tech Design 的双向追溯覆盖 | 机器 |
 | GATE-PRD-13 | 脚本项 | `scripts/check-doc-links.py` — 校验文档内的链接指向仓内真实存在的目标 | 机器 |
 | GATE-PRD-14 | 脚本项 | `scripts/check-transactions.py` — 校验 transaction/ 记录、引用与派生五态 | 机器 |
 

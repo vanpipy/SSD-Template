@@ -3,7 +3,7 @@ name: to-deep-understand
 description: >-
   可选层 · 深度理解层 (v2.0)。scripts/deep-scan.py 机械扫描语料并计算文件指纹 (只更新 deep/INDEX.md),
   agent 读扫描输出并撰写 deep/topics/*.md 主题模型, 向 deep/disambiguation.md 追加消歧记录, 向 deep/timeline.md 追加时间线。
-  Use when 需要建立或维护 deep/ 理解底座, 在写 Tech Design / Plan / 测试用例前做跨文档理解对账。
+  Use when 需要建立或维护 deep/ 理解底座, 在写 Tech Design 或测试用例前做跨文档理解对账。
   默认不启用, 且 validate-spec 不校验 deep/ 内容; agent 不得代答 Q-{n}, 不得编造 SHA 或行号;
   本 skill 不写任何制品的状态行, 也不做 git 写操作。
 ---
@@ -12,9 +12,9 @@ description: >-
 
 可选的**理解层**: 把仓内规格文档转化为**带出处、可追溯、冲突可见**的理解底座（`deep/`）。
 
-> **本 skill 是可选层, 默认关闭**。5 步主流程（PRD → Tech Design → Plan → TDD → Layer 4）**不依赖** `deep/`。
+> **本 skill 是可选层, 默认关闭**。主流程（PRD → Tech Design，再到授权任务、实现与验证）**不依赖** `deep/`；测试用例也独立可选。
 > **`.agents/skills/validate-spec/SKILL.md` 不校验 `deep/` 的内容与结构**。需要看 `deep/` 的新鲜度, 读 `scripts/deep-scan.py` 的台账输出, 不走 validate-spec。
-> 本 skill 只写 `deep/`, **不改** `prd/` / `tech_design/` / `plan/` / `test_cases/` 的内容。
+> 本 skill 只写 `deep/`, **不改** `prd/` / `tech_design/` / `test_cases/` 的内容。
 
 ## 执行阶段 (内部 phase 标识)
 
@@ -32,7 +32,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 ## When to Use
 
 - 项目启用了 `deep/` 理解层, 需要建立或维护理解底座
-- 写 Tech Design / Plan / 测试用例**之前**, 需要先对涉及主题做理解对账, 防止理解偏差传导到下游
+- 写 Tech Design 或测试用例**之前**, 需要先对涉及主题做理解对账, 防止理解偏差传导到下游
 - 需要把散落在多份文档里的同一概念归并到一个主题模型
 - 需要记录跨文档的概念冲突, 避免后写的内容静默覆盖先写的
 
@@ -52,7 +52,7 @@ agent 按下列 phase 顺序推进。每个 phase 开始时在汇报里写明 `p
 |------|------|------|
 | 理解底座 | `deep/`（INDEX.md + topics/ + disambiguation.md + timeline.md + reports/）| 学习成果的持久载体 |
 | 台账扫描器 | `scripts/deep-scan.py` | 语料指纹扫描 + `deep/INDEX.md` 清单段更新 |
-| 规格语料 | `prd/` / `tech_design/` / `plan/` / `test_cases/` / `schema/` / `transaction/` | 深读的一手来源 |
+| 规格与输入语料 | `prd/` / `tech_design/` / `test_cases/` / `schema/` / `transaction/` | 深读的一手来源 |
 | 仓库清单 | `AGENTS.md` §1.1 | 仓库标识 → 本地路径, 证据锚点与代码核对依据 |
 | 证据锚点约定 | `AGENTS.md` §1.7 | 代码引用格式 `{标识}@{短SHA}:{路径}#L{行号}` |
 
@@ -143,7 +143,7 @@ python3 scripts/deep-scan.py
 ### 2. Modeling Phase (agent 部分)
 
 1. **选靶**: 优先级 = 用户指定 > `C-{n}` 待裁决涉及文档 > `D-{n}` 待核对的代码 > 未闭合 `G-{n}` 中最硬的问题 > 业务语料待更新 > 未学习语料聚簇。**一周期一主题**; 巨型主题可拆多周期, 台账标「部分」。
-2. **读一手语料**: 目标主题相关的 PRD / Tech Design / Plan / 测试用例 / 外部输入（`transaction/`） / 文档。台账覆盖不完备, 关键结论要在**全仓广域**复核后再写入模型。
+2. **读一手语料**: 目标主题相关的 PRD / Tech Design / 可选测试用例 / 外部输入（`transaction/`） / 文档。台账覆盖不完备, 关键结论要在**全仓广域**复核后再写入模型。
 3. **写主题模型** `deep/topics/{topic}.md`:
 
 ```markdown
@@ -215,7 +215,7 @@ python3 scripts/deep-scan.py
 | 规格说法与代码事实合并成一句 | 分开写, 不一致登记 `D-{n}` |
 | 凭记忆写 SHA 或行号 | 锚点必须真实可解析; 拿不准就不写锚点 |
 | 写具体仓库目录名或专有系统名 | 用 AGENTS.md §1.1 的通用标识 |
-| 在本轮改 `prd/` / `tech_design/` / `plan/` 内容 | 本 skill 只写 `deep/` |
+| 在本轮改 `prd/` / `tech_design/` / `test_cases/` 内容 | 本 skill 只写 `deep/` |
 | 跑 git commit/push | 产物何时提交由用户决定, 本 skill 不落 commit; git 写操作由人执行 (见 `.agents/skills/commit/SKILL.md`) |
 
 ## 禁止行为 (Agent 权限边界)
@@ -282,7 +282,7 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 
 ## Related Skills
 
-- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md` / `.agents/skills/to-plan/SKILL.md` / `.agents/skills/to-test-cases/SKILL.md`：主要规格与输入的来源层
+- `.agents/skills/to-prd/SKILL.md` / `.agents/skills/to-tech-design/SKILL.md` / `.agents/skills/to-test-cases/SKILL.md`：两层规格与可选独立测试用例的产出；均不依赖 `deep/`
 - `.agents/skills/validate-spec/SKILL.md`：**不校验** `deep/`; 修改 spec 层后用它复核
 
 ## Cross-References

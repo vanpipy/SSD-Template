@@ -133,7 +133,7 @@ v4 的 `README.md` 含 `## 实现基线` 段, 固定 6 列（仓库 / 分支 / S
 | 写 Tech Design, 状态块写 `Draft` | agent | 产出文件本身的状态块 (`状态` / `状态主体` / `状态时间` / `状态依据` 4 行; Draft 态后三行允许缺省) |
 | 起草 `## 复审 (Review)` 的 `评审人` / `评审日期` / `评审结论` / `评审方式` 四行 | agent | agent 自评: `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`; **agent 绝不写 `human:` 前缀, 也不代填人名** |
 | 把状态翻成 `Ready` | agent (判据驱动) | 该层 `blocking:true` 判据全绿 + 上游 `upstream_ready`, 由 `bash scripts/ssdctl.sh advance` 代写状态块与复审块 |
-| 把状态翻成 `Implemented` | agent (外部事实) | 需 `external:` 依据（`advance --external <ref>`, 或制品正文里的 `external:` token）; PRD / Tech Design / Plan 三件套必须同时推进 |
+| 把状态翻成 `Implemented` | agent (外部事实) | 需 `external:` 依据（`advance --external <ref>`, 或制品正文里的 `external:` token）。同主题 PRD 与本 TD 同时存在时，对尚未 `Implemented` 的规格成对原子推进，不能只改 TD；已 `Implemented` 的 PRD 同伴不改写，`Draft` / `Deprecated` 的 PRD 同伴阻断。只有 PRD 而无同主题 TD 时，单独的 PRD 仍可推进，不要求先补建 TD。可选 Test Case 不参与联动；V 的运行结果归任务证据，不因合并而自动宣称已验证 |
 | 把状态改成 `Deprecated` | agent 或人工 | 需 `external:` 依据 (不允许 `criteria:`); 上游 PRD 已 Deprecated 之后的机械级联由 agent 执行 |
 
 - **判定权归判据, 写入权归 agent, 人工走同一条流水线**: 判据全绿就推进; 人工要补充输入就通过 `transaction append --direction in` 写入事务记录, 或自己在制品的 `## 复审 (Review)` 段写署名, 再跑**同一条** `advance`。
@@ -247,7 +247,7 @@ fi
 **TD 状态块与稳定 ID**（Writing Phase 收尾）:
 - 状态块 4 行写 `> **状态**: Draft`（后三行 `状态主体` / `状态时间` / `状态依据` 可缺省）; **状态行只由 `bash scripts/ssdctl.sh advance` 代写**。
 - 复审块 4 行由 agent 起草自评: `评审人` 写 `agent:<id>`, `评审方式` 写 `自动判据`; **agent 绝不写 `human:` 前缀, 也不代填人名**。
-- 每条架构决策写 `- KD-{n} {决策名}`, 供 Plan 的 Change 与 V 用例双向引用。
+- 每条架构决策写 `- KD-{n} {决策名}`, 供本 TD 的验证用例与后续授权任务引用；KD 记录技术选择与理由，不复写实现步骤或进度。
 
 ### 5. Validating Phase
 
@@ -357,7 +357,7 @@ grep "^## KD-" tech_design/{date}-{topic}/decisions.md      # v3 存量
 - **默认就是 v4**：新 TD 不需要声明代际, 直接按四子文件写
 - **v3 只在存量场景用**：模板在 `schema/tech_design/v3/`, 写之前先确认目录代际
 - **KD 是核心**：≥2 方案的设计选择必须记录 KD，不可跳过
-- **场景映射完整性**：PRD 每个 Given/When/Then 必出现，否则 Plan 验证用例会缺
+- **场景映射完整性**：PRD 每个 Given/When/Then 必出现，否则本 TD 的验证用例无法覆盖上游行为
 - **指标具体数字**：`P99 < 500ms` ✓，`响应快` ✗
 - **降级策略覆盖**：每个外部接口都有降级（触发条件 + 行为 + 影响）
 - **多仓项目**：跨仓引用从 §1.1 读标识前缀，不要硬编码目录名
@@ -428,7 +428,7 @@ bash <repo>/.agents/skills/install.sh --unregister        # 注销
 ## Related Skills
 
 - `.agents/skills/to-prd/SKILL.md`：原始需求 → PRD（本 skill 的上游）
-- `.agents/skills/to-plan/SKILL.md`：Tech Design → Plan（本 skill 的下游）
+- `.agents/skills/to-test-cases/SKILL.md`：可选独立测试用例，以 PRD 与 TD 为参照，不是本 skill 的下游规格层
 - `.agents/skills/validate-spec/SKILL.md`：跑仓内判据与门禁并出统一报告
 
 ## Cross-References

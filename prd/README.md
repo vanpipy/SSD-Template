@@ -3,13 +3,14 @@
 > **Layer 1**。收敛后的产品需求文档。产出路径为 `prd/{YYYY-MM-DD}/{topic}.md`。
 > 原始素材的往复与系统输出不写进本目录，统一记在仓根 [transaction/](../transaction/README.md)。
 
-## 架构层(共 3 层)
+## 规格层(共 2 层)
 
 | Layer | 位置 | 状态 |
 |-------|------|------|
 | Layer 1 | `prd/{YYYY-MM-DD}/{topic}.md` | Draft → Ready → Implemented / Deprecated |
 | Layer 2 | `tech_design/{YYYY-MM-DD}-{topic}/` | Draft → Ready → Implemented / Deprecated |
-| Layer 3 | `plan/{YYYY-MM-DD}-{topic}/{topic}.md` | Draft → Ready → Implemented / Deprecated |
+
+PRD 与 Tech Design 是仅有的两层生命周期规格；可选黑盒测试用例独立管理，不属于这两层，也不存在第三层规格。
 
 > **agent 的权限天花板 = `Ready`**:`Ready` 由 `ssdctl advance` 按 `schema/criteria.json` 判据全绿后代写;`Implemented` 需外部事实(外部 PR merged),合并动作仍由人执行。详见 [AGENTS.md](../AGENTS.md) §3.3。
 
@@ -51,7 +52,7 @@ prd/
 
 ## 仓内样例
 
-`prd/2026-11-22/layer-checklist.md` —— 一份可直接过全部门禁的样例 PRD(状态 `Ready`)。
+模板不内嵌业务样例；按 [schema/prd.md](../schema/prd.md) 在自己的 fork 中产出实际 PRD。验证用例 `V-n` 在 Tech Design 中声明，并由任务实际执行留证，不写入本目录。
 
 ## 关联视图
 
