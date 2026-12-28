@@ -105,6 +105,51 @@ class ReviewBlock:
     line: int = 0
 
 
+class RetiredPlanContentError(ValueError):
+    """现行层路径上出现了已退役的 Plan 模板标记,拒绝把它当现行制品。"""
+
+
+_RETIRED_PLAN_TITLE_RE = re.compile(r"^#\s+Plan\s*[:：]", re.MULTILINE)
+_RETIRED_PLAN_SECTION_RE = re.compile(r"^#{2,3}\s+(?P<title>[^\n#]+?)\s*$", re.MULTILINE)
+_RETIRED_PLAN_CHANGE_RE = re.compile(r"^#{3,4}\s+Change\s+#\d+\s*:", re.MULTILINE)
+# 这些段落只属于退役 Plan 模板；与现行 Tech Design 共用的普通标题
+# （例如 ``## 验证用例``）不能单凭标题拒绝，否则会误伤在用规格。
+_RETIRED_PLAN_ONLY_SECTION_PREFIXES = (
+    "变更索引",
+    "变更清单",
+    "TDD 执行流程",
+    "跨文件引用对账",
+    "脚本类验证项",
+)
+
+
+def retired_plan_marker(text: str) -> str | None:
+    """返回正文中的旧 Plan 模板标记;没有则返回 None。
+
+    只认 Plan 独有的标题行(或旧模板的 Change 条目),不按普通散文关键字拒绝:
+    现行 PRD / TD / Test Case 讨论旧模板或迁移记录时仍是合法制品。
+    ``## 验证用例`` 等通用段落名也出现在现行 Tech Design 中,因此不单凭它们判旧。
+    """
+    title = _RETIRED_PLAN_TITLE_RE.search(text)
+    if title:
+        return title.group(0)
+    change = _RETIRED_PLAN_CHANGE_RE.search(text)
+    if change:
+        return change.group(0)
+    for match in _RETIRED_PLAN_SECTION_RE.finditer(text):
+        title = match.group("title").strip()
+        if title.startswith(_RETIRED_PLAN_ONLY_SECTION_PREFIXES):
+            return match.group(0)
+    return None
+
+
+def _reject_retired_plan(rel: str, text: str) -> None:
+    if retired_plan_marker(text) is not None:
+        raise RetiredPlanContentError(
+            f"Plan 层已退役,带 Plan 段落的文档不再作为规格制品: {rel}"
+        )
+
+
 # --------------------------------------------------------------------------- 发现
 
 
@@ -164,6 +209,14 @@ def discover_artifacts(root: Path) -> list[Artifact]:
                 Artifact("test-case", stem, date_dir.name, _rel(file, root), file, (file,))
             )
 
+    # 发现不是「按路径就放行」:现行层目录里的文件也必须在读入时拒绝旧 Plan 正文。
+    for artifact in found:
+        for path in artifact.files:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            _reject_retired_plan(_rel(path, root), text)
     return found
 
 
