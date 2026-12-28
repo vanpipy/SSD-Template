@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Lead 自用验收脚本(已入库于 scripts/acceptance/,随仓分发)。
 
-按实施契约 §10 的 A-1..A-10 逐条验收「agent 为主」改造。
+按实施契约 §10 的 A-1..A-13 逐条验收「agent 为主」改造。
 用法:
     python scripts/acceptance/agent-first-acceptance.py [--write] [--keep]
 
-    --write  额外执行 sync-stats 写模式并检查 README 漂移(会改文件,仅在所有 lane 结束后跑)
+    --write  额外对真实仓库执行 sync-stats 写模式并检查 README 漂移
+             (会改文件,仅在所有 lane 结束后跑;默认只读)
     --keep   保留临时副本(调试用)
+
+写路径验收不读取业务档案:脚本在临时仓库里生成最小的 Draft PRD、四文件
+Tech Design 与可选 Test Case,再由真实的 ssdctl / 门禁命令驱动它们。这样
+PRD/TD/Test Case 的判据、写盘和统计可以独立验收,也不会随试点档案归档而失效。
 
 退出码:0 全部通过 / 1 有失败项 / 2 用法错。
 """
@@ -17,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -91,6 +97,22 @@ def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _guarded(check_id: str, fn, *args) -> None:
+    """单条验收的异常不能吞掉后续检查与最终 RESULT。"""
+    before = len(RESULTS)
+    try:
+        fn(*args)
+    except Exception as exc:  # noqa: BLE001 - 验收报告必须收录任意实现异常
+        message = f"{type(exc).__name__}: {exc}"
+        if len(RESULTS) == before:
+            record(check_id, False, f"检查异常: {message}")
+        else:
+            RESULTS[before:] = [
+                (cid, False, f"{detail}; 检查随后异常: {message}")
+                for cid, _ok, detail in RESULTS[before:]
+            ]
+
+
 # ---------------------------------------------------------------- A-1 既有门禁
 # 门禁清单**从真源派生**(`scripts/lib/commands.py` 的 `GATE_SCRIPTS`)——
 # 仓内只有一份清单,验收脚本不再自带一份副本。
@@ -155,267 +177,750 @@ def a3_unit_tests(cwd: Path) -> None:
     record("A-3", rc == 0, f"判据引擎单测 rc={rc}: {' | '.join(tail)}")
 
 
+# ---------------------------------------------------------------- 自包含的活动层夹具
+# 独立合成，不引用 prd/、tech_design/、test_cases/ 下的任何业务样例。
+FIXTURE_DATE = "2099-01-01"
+FIXTURE_TOPIC = "acceptance-sample"
+PRD_REL = f"prd/{FIXTURE_DATE}/{FIXTURE_TOPIC}.md"
+TD_REL = f"tech_design/{FIXTURE_DATE}-{FIXTURE_TOPIC}"
+TD_README_REL = f"{TD_REL}/README.md"
+TC_REL = f"test_cases/{FIXTURE_DATE}/{FIXTURE_TOPIC}.md"
+TD_SUBFILES = ("apis.md", "ards.md", "data-model.md")
+ACTOR = "agent:acceptance-bot"
+DEFAULT_ACTOR = "agent:ssdctl"
+HUMAN_REVIEW = {
+    "评审人": "acceptance-human",
+    "评审日期": "2099-01-02",
+    "评审结论": "有条件通过",
+    "评审方式": "人工介入",
+}
+
+
+def active_fixture_files() -> dict[str, str]:
+    """返回一套独立的最小 PRD / v4 Tech Design / Test Case 的草稿内容。
+
+    每次调用都产生新的字典。内容刻意使用远离业务日期的 2099-01-01,
+    使临时仓库里的活动层探针不会与真实试点档案混为一体。
+    """
+    prd = """# PRD: 验收样例
+
+> **状态**: Draft
+> **状态主体**: agent:acceptance-fixture
+> **状态时间**: 2099-01-01T00:00:00+08:00
+> **状态依据**: criteria:PRD-SECTIONS
+
+## 为什么 (Why)
+
+验收脚本需要一个不依赖业务档案的自包含样例。
+
+## 目标 (Goal)
+
+- [ ] AC-1 产出可校验的样例行为
+
+## 场景 (Scenarios)
+
+### 场景: S-1 样例主路径
+
+**覆盖**: AC-1
+
+**Given** 一个自包含的样例输入
+**When** 执行已声明的样例动作
+**Then** 得到可重复校验的输出
+
+## 不在范围内 (Out of Scope)
+
+- 不涉及真实业务数据或生产部署
+
+## 复审 (Review)
+
+> **评审人**:
+> **评审日期**:
+> **评审结论**:
+> **评审方式**:
+
+## 变更记录 (Change Log)
+
+| 日期 | 变更 |
+|------|------|
+| 2099-01-01 | 建立验收样例。 |
+"""
+    td_common = """## 门禁清单 (Completion Gate)
+
+- [x] 样例门禁已核对。
+
+## 变更记录 (Change Log)
+
+| 日期 | 变更 |
+|------|------|
+| 2099-01-01 | 建立验收样例。 |
+"""
+    td_readme = """# Tech Design: 验收样例
+
+> **状态**: Draft
+> **状态主体**: agent:acceptance-fixture
+> **状态时间**: 2099-01-01T00:00:00+08:00
+> **状态依据**: criteria:TD-SECTIONS
+
+## 摘要 (Summary)
+
+提供不依赖业务档案的自包含技术设计样例。
+
+## 场景映射
+
+| 场景 | 设计位置 |
+|------|----------|
+| S-1 | 样例流程 |
+
+## 关键决策 (Key Decisions)
+
+## KD-1: 样例决策
+
+**关联场景**: S-1
+
+**引用决策**: KD-1
+
+样例技术决策正文。
+
+## 复审 (Review)
+
+> **评审人**:
+> **评审日期**:
+> **评审结论**:
+> **评审方式**:
+
+""" + td_common
+    files = {PRD_REL: prd, TD_README_REL: td_readme}
+    for name in TD_SUBFILES:
+        if name == "data-model.md":
+            body = "本样例无数据模型变更，不引入持久化结构。"
+        else:
+            body = "样例说明。"
+        files[f"{TD_REL}/{name}"] = (
+            "# 设计子文件\n\n"
+            "**关联场景**: S-1\n\n"
+            "**引用决策**: KD-1\n\n"
+            f"{body}\n\n"
+            + td_common
+        )
+    tc = """# Test Case: 验收样例
+
+> **状态**: Draft
+> **状态主体**: agent:acceptance-fixture
+> **状态时间**: 2099-01-01T00:00:00+08:00
+> **状态依据**: criteria:TC-SECTIONS
+
+## 元信息 (Metadata)
+
+| 字段 | 值 |
+|------|----|
+| **主题** | 验收样例 |
+| **业务产品** | 自包含样例 |
+| **目标平台** | 跨平台命令行 |
+| **来源** | prd/2099-01-01/acceptance-sample.md |
+| **生成日期** | 2099-01-01 |
+| **状态** | Draft |
+| **用例总数** | 1 |
+
+## 状态机约定
+
+样例仅在 Draft 与 Ready 之间由显式推进命令改写状态。
+
+## 复审 (Review)
+
+> **评审人**:
+> **评审日期**:
+> **评审结论**:
+> **评审方式**:
+
+## 用例总览 (Test Suite Overview)
+
+| 用例 | 场景 |
+|------|------|
+| TC-1 | S-1 |
+
+## 用例正文 (Test Cases)
+
+### TC-1: 样例主路径
+
+**关联**: S-1
+
+**前置**: 样例已就绪。
+**步骤**: 执行样例动作。
+**预期**: 输出可校验且可重复。
+
+## 冒烟子集 (Smoke Subset)
+
+- TC-1
+
+## 要点伴生文件 (Key Points Companion)
+
+本样例不需要额外的要点伴生文件。
+
+## 门禁清单 (Completion Gate)
+
+- [x] 样例用例已核对。
+
+## 变更记录 (Change Log)
+
+| 日期 | 变更 |
+|------|------|
+| 2099-01-01 | 建立验收样例。 |
+"""
+    files[TC_REL] = tc
+    return files
+
+
+def materialize_active_fixtures(root: Path) -> dict[str, Path]:
+    """把独立夹具写入指定根目录并返回路径表；只用于临时工作区。"""
+    written: dict[str, Path] = {}
+    for rel, text in active_fixture_files().items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        written[rel] = path
+    return written
+
+
+def _ssdctl(cwd: Path, *args: str) -> tuple[int, str]:
+    return py_run(["scripts/ssdctl.py", *args], cwd)
+
+
+def _advance(cwd: Path, target_rel: str, *extra: str) -> tuple[int, str]:
+    return _ssdctl(cwd, "advance", target_rel, *extra)
+
+
+def _schema(cwd: Path, target_rel: str) -> tuple[int, str]:
+    return py_run(["scripts/check-md-schema.py", target_rel], cwd)
+
+
+def _tree_digests(paths: list[Path]) -> dict[str, str]:
+    digests: dict[str, str] = {}
+    for base in paths:
+        items = [base] if base.is_file() else sorted(p for p in base.rglob("*") if p.is_file())
+        for path in items:
+            digests[str(path)] = sha(path)
+    return digests
+
+
+def _temp_write_debris(root: Path) -> list[str]:
+    return [
+        p.relative_to(root).as_posix()
+        for p in root.rglob(".*.tmp-*")
+        if p.is_file()
+    ]
+
+
 # ---------------------------------------------------------------- A-4 反证
 def a4_counterexample(cwd: Path) -> None:
-    fixture = cwd / "scripts/tests/fixtures/artifacts/uncovered-ac5-prd.md"
-    if not fixture.exists():
-        record("A-4", False, "反证夹具 uncovered-ac5-prd.md 不存在")
-        return
-    rc, out = py_run(["scripts/ssdctl.py", "criteria", str(fixture)], cwd)
-    hit = "AC-5" in out
+    """真实判据引擎必须拒绝一个含未覆盖 AC 的独立反例。"""
+    text = active_fixture_files()[PRD_REL].replace(
+        "- [ ] AC-1 产出可校验的样例行为",
+        "- [ ] AC-1 产出可校验的样例行为\n- [ ] AC-5 未被场景覆盖的验收项",
+    )
+    with tempfile.TemporaryDirectory(prefix="sdd-counterexample-") as tmp:
+        target = Path(tmp) / "uncovered-ac5-prd.md"
+        target.write_text(text, encoding="utf-8", newline="\n")
+        rc, out = py_run(["scripts/ssdctl.py", "criteria", str(target)], ROOT)
+    hit = "AC-5" in out and "PRD-READY-02" in out
     if rc == 1 and hit:
-        record("A-4", True, "反证夹具被判失败并点名 AC-5(rc=1)")
+        record("A-4", True, "独立反证被判失败并点名 AC-5 / PRD-READY-02(rc=1)")
     else:
-        record("A-4", False, f"反证夹具未按预期报错(rc={rc}, 含AC-5={hit}): {out.strip()[:300]}")
+        record("A-4", False, f"反证未按预期报错(rc={rc}, 点名={hit}): {out.strip()[:300]}")
 
 
-# ---------------------------------------------------------------- 临时副本上的写路径测试
+# ---------------------------------------------------------------- 临时副本
 def copy_repo(dst: Path) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="sddfirst-"))
-    clone = tmp / "repo"
+    """把被验收入口的仓库复制到调用方给定的临时路径(dst 是副本根)。"""
     shutil.copytree(
-        ROOT, clone, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
+        ROOT, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
     )
-    return clone
+    return dst
 
 
+# ---------------------------------------------------------------- A-5 负用例与原子性
 def a5_negative(cwd: Path) -> None:
-    """负用例:判据不全绿 ⇒ advance 退出 1 且目标文件零改动。"""
-    target = cwd / "prd/2026-11-22/zz-negative-case.md"
-    src = cwd / "scripts/tests/fixtures/artifacts/uncovered-ac5-prd.md"
-    if not src.exists():
-        record("A-5", False, "缺反证夹具,无法构造负用例")
-        return
-    shutil.copyfile(src, target)
-    before = sha(target)
-    rc, out = py_run(["scripts/ssdctl.py", "advance", str(target), "--to", "Ready"], cwd)
-    after = sha(target)
-    if rc == 1 and before == after:
-        record("A-5", True, "无授权 advance rc=1 且目标文件零改动")
-    else:
-        record("A-5", False, f"负用例异常(rc={rc}, 文件被改={before != after}): {out.strip()[:200]}")
-
-
-def a5b_human_actor_guard(cwd: Path) -> None:
-    """F9 R-3:`--actor` 只接受 `agent:<id>` ⇒ 传人名必须被拒且零改动(防 agent 冒充人工)。"""
-    target = cwd / "prd/2026-11-22/layer-checklist.md"
-    if not target.exists():
-        record("A-5b", False, "仓内唯一制品不存在")
-        return
-    before = sha(target)
-    rc, out = py_run(
-        ["scripts/ssdctl.py", "advance", str(target), "--to", "Ready", "--actor", "alice"], cwd
-    )
-    after = sha(target)
-    ok = rc == 1 and before == after
-    record(
-        "A-5b",
-        ok,
-        f"`--actor alice` 被拒 rc={rc}(期望 1), 文件零改动={before == after}, 输出={out.strip()[:120]}",
-    )
-
-
-def a6_advance_writes_the_artifact(cwd: Path) -> None:
-    """A-6:判据全绿的制品 advance 成功 ⇒ 状态块 + 复审块被代写;留痕 = 制品(不再有 control/)。
-
-    F9 之后「证据链」不存在了:advance 只写制品文件,不写 `control/evidence/**`,
-    也不写 `control/state.json`;`scan` 只打印派生视图。
-    """
-    src = cwd / "prd/2026-11-22/layer-checklist.md"
-    if not src.exists():
-        record("A-6", False, "仓内唯一制品不存在")
-        return
-    # 用一份副本,避免与 A-7(人工回路用原制品)互相干扰
-    target = cwd / "prd/2026-11-22/zz-advance-ok.md"
-    shutil.copyfile(src, target)
-    rc, out = py_run(
-        ["scripts/ssdctl.py", "advance", str(target), "--to", "Ready", "--actor", "agent:acceptance-bot"], cwd
-    )
-    if rc != 0:
-        record("A-6", False, f"advance 未成功(rc={rc}): {out.strip()[:300]}")
-        return
-    text = target.read_text(encoding="utf-8")
-    problems: list[str] = []
-    if "> **状态**: Ready" not in text:
-        problems.append("状态块未写 Ready")
-    if "> **评审人**: agent:acceptance-bot" not in text:
-        problems.append("复审块未代写 agent 署名")
-    if "decision:" in text:
-        problems.append("状态依据里出现了 decision: 前缀(F9 已删除该前缀)")
-    if (cwd / "control").exists():
-        problems.append("advance 之后仍存在 control/ 目录(留痕应只在制品里)")
-    # 证据链子命令已删(退出码 2 = 用法错)
-    rc2, _ = py_run(
-        ["scripts/ssdctl.py", "evidence", "--artifact", "prd/2026-11-22/zz-advance-ok.md"], cwd
-    )
-    if rc2 != 2:
-        problems.append(f"evidence 子命令仍可用(rc={rc2},期望 2)")
-    record(
-        "A-6",
-        not problems,
-        "advance 成功且留痕只在制品内"
-        if not problems
-        else "; ".join(problems) + f" (advance 输出={out.strip()[:160]})",
-    )
-
-
-def a7_human_loop(cwd: Path) -> None:
-    """F9 R-3 人工介入回路:人**先**在制品复审段写署名 ⇒ 跑**同一条** advance
-    ⇒ 复审块逐字保留、状态推进、依据不含 `decision:`。
-
-    署名形态用**裸 handle**(实施契约 §5.2 / A-7 + 权威判据 `PRD-REVIEWER`:
-    评审人取值只能是 `agent:<id>` 或裸 handle,**禁止 `human:` 前缀**)。
-    """
-    target = cwd / "prd/2026-11-22/layer-checklist.md"
-    if not target.exists():
-        record("A-7", False, "仓内唯一制品不存在")
-        return
-    text = target.read_text(encoding="utf-8")
-    # 人自己写署名(裸 handle)
-    text = text.replace("> **评审人**:", "> **评审人**: acceptance-bot", 1)
-    text = text.replace("> **评审日期**:", "> **评审日期**: 2026-11-22", 1)
-    text = text.replace("> **评审结论**:", "> **评审结论**: 通过", 1)
-    text = text.replace("> **评审方式**:", "> **评审方式**: 人工介入", 1)
-    target.write_text(text, encoding="utf-8", newline="\n")
-    human_lines = [
-        "> **评审人**: acceptance-bot",
-        "> **评审日期**: 2026-11-22",
-        "> **评审结论**: 通过",
-        "> **评审方式**: 人工介入",
-    ]
-    rc, out = py_run(["scripts/ssdctl.py", "advance", str(target), "--to", "Ready"], cwd)
-    after = target.read_text(encoding="utf-8")
-    problems: list[str] = []
-    if rc != 0:
-        problems.append(f"advance rc={rc}(期望 0)")
-    if "> **状态**: Ready" not in after:
-        problems.append("状态未推进到 Ready")
-    for line in human_lines:
-        if line not in after:
-            problems.append(f"人工写的复审行被覆盖: {line}")
-    if "decision:" in after:
-        problems.append("状态依据含 decision: 前缀")
-    if (cwd / "control").exists():
-        problems.append("advance 之后仍存在 control/ 目录")
-    record(
-        "A-7",
-        not problems,
-        f"人工署名逐字保留 + 状态推进到 Ready(保留 {len(human_lines)} 行)"
-        if not problems
-        else "; ".join(problems) + f" (输出={out.strip()[:160]})",
-    )
-
-
-def a8_dispatch(cwd: Path) -> None:
-    """调度谓词:上游 Draft ⇒ 下游不可派发;上游 Ready ⇒ 可派发。"""
-    td_dir = cwd / "tech_design/2026-11-22-acceptance"
-    td_dir.mkdir(parents=True, exist_ok=True)
-    (td_dir / "README.md").write_text(
-        "# TD: acceptance\n\n> **状态**: Draft\n\n"
-        "## 链接 (Links)\n\n"
-        "| 类型 | 标识 | 说明 |\n|---|---|---|\n"
-        "| 来源 PRD | `prd/2026-11-22/layer-checklist.md` | 上游 |\n",
+    """PRD 判据不全绿 ⇒ advance exit 1 且文件零改动。"""
+    texts = active_fixture_files()
+    materialize_active_fixtures(cwd)
+    target = cwd / PRD_REL
+    target.write_text(
+        texts[PRD_REL].replace(
+            "- [ ] AC-1 产出可校验的样例行为",
+            "- [ ] AC-1 产出可校验的样例行为\n- [ ] AC-5 未被场景覆盖的验收项",
+        ),
         encoding="utf-8",
         newline="\n",
     )
-    rc, out = py_run(["scripts/ssdctl.py", "scan", "--json"], cwd)
-    if rc not in (0, 1):
-        record("A-8", False, f"scan --json 异常 rc={rc}: {out[:200]}")
-        return
-    try:
-        data = json.loads(out)
-    except json.JSONDecodeError:
-        record("A-8", False, f"scan --json 输出非 JSON: {out[:200]}")
-        return
-    # 前序用例(A-6/A-7)可能已把上游 PRD 推到 Ready;本用例的前提是「上游 Draft」⇒ 先复位
-    prd_path = cwd / "prd/2026-11-22/layer-checklist.md"
-    text = prd_path.read_text(encoding="utf-8")
-    text = re.sub(r"^> \*\*状态\*\*: .*$", "> **状态**: Draft", text, count=1, flags=re.M)
-    prd_path.write_text(text, encoding="utf-8", newline="\n")
-    rc, out = py_run(["scripts/ssdctl.py", "scan", "--json"], cwd)
-    data = json.loads(out)
-    arts = {a.get("path"): a for a in data.get("artifacts", [])}
-    td = arts.get("tech_design/2026-11-22-acceptance")
-    prd = arts.get("prd/2026-11-22/layer-checklist.md")
-    if td is None:
-        record("A-8", False, f"scan 未收录 TD 制品: {list(arts)[:6]}")
-        return
-    prd_ok = prd is not None and prd.get("dispatchable") is True
-    blocked_ok = td.get("dispatchable") is False and bool(td.get("missing"))
-    # 把上游 PRD 推到 Ready 再扫
-    text = prd_path.read_text(encoding="utf-8")
-    prd_path.write_text(re.sub(r"^> \*\*状态\*\*: .*$", "> **状态**: Ready", text, count=1, flags=re.M), encoding="utf-8", newline="\n")
-    rc, out = py_run(["scripts/ssdctl.py", "scan", "--json"], cwd)
-    data2 = json.loads(out)
-    arts2 = {a.get("path"): a for a in data2.get("artifacts", [])}
-    td2 = arts2.get("tech_design/2026-11-22-acceptance")
-    released_ok = td2 is not None and td2.get("dispatchable") is True
+    before = sha(target)
+    rc, out = _advance(cwd, PRD_REL, "--to", "Ready", "--actor", ACTOR)
+    unchanged = sha(target) == before
+    named = "PRD-READY-02" in out and "AC-5" in out
+    ok = rc == 1 and unchanged and named
     record(
-        "A-8",
-        prd_ok and blocked_ok and released_ok,
-        f"PRD dispatchable={prd_ok}; 上游 Draft⇒下游 blocked={blocked_ok}(missing={td.get('missing')}); 上游 Ready⇒可派发={released_ok}",
+        "A-5",
+        ok,
+        f"PRD 负例 rc={rc}; 零改动={unchanged}; 点名 PRD-READY-02/AC-5={named}",
     )
 
 
-def a12_artifact_gate_counterexamples(cwd: Path) -> None:
-    """制品级门禁反例:Ready 态的状态块/复审块规则必须「能失败」(契约 §3.1/§3.2)。"""
-    prd = cwd / "prd/2026-11-22/layer-checklist.md"
-    if not prd.exists():
-        record("A-12", False, "仓内唯一制品不存在")
-        return
-    original = prd.read_text(encoding="utf-8")
-    ready = original.replace("> **状态**: Draft", "> **状态**: Ready")
-    ready = re.sub(r"^> \*\*状态主体\*\*:.*$", "> **状态主体**: agent:sddctl", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*状态时间\*\*:.*$", "> **状态时间**: 2026-11-22T00:00:00+08:00", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*状态依据\*\*:.*$", "> **状态依据**: criteria:PRD-READY-01", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*评审人\*\*:.*$", "> **评审人**: agent:sddctl", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*评审日期\*\*:.*$", "> **评审日期**: 2026-11-22", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*评审结论\*\*:.*$", "> **评审结论**: 通过", ready, count=1, flags=re.M)
-    ready = re.sub(r"^> \*\*评审方式\*\*:.*$", "> **评审方式**: 自动判据", ready, count=1, flags=re.M)
+def a5t_negative_td(cwd: Path) -> None:
+    """TD 缺少必填摘要 ⇒ 整个四文件群零改动。"""
+    materialize_active_fixtures(cwd)
+    target = cwd / TD_README_REL
+    text = target.read_text(encoding="utf-8")
+    mutated = text.replace("## 摘要 (Summary)", "## 摘要已删除")
+    target.write_text(mutated, encoding="utf-8", newline="\n")
+    before = _tree_digests([cwd / TD_REL])
+    rc, out = _advance(cwd, TD_REL, "--to", "Ready", "--actor", ACTOR)
+    unchanged = _tree_digests([cwd / TD_REL]) == before
+    named = "TD-SECTIONS" in out
+    ok = rc == 1 and unchanged and named
+    record("A-5t", ok, f"TD 负例 rc={rc}; 四文件零改动={unchanged}; 点名 TD-SECTIONS={named}")
 
-    prd.write_text(ready, encoding="utf-8", newline="\n")
-    rc, out = py_run(["scripts/check-md-schema.py", "prd/2026-11-22/layer-checklist.md"], cwd)
-    if rc != 0:
-        prd.write_text(original, encoding="utf-8", newline="\n")
-        record("A-12", False, f"Ready 且四行齐全却 rc={rc}: {out.strip()[:200]}")
-        return
 
-    cases: list[tuple[str, str, str]] = [
-        ("Ready 缺『状态依据』", r"^> \*\*状态依据\*\*: .*\n", "状态依据"),
-        ("Ready 缺『状态主体』", r"^> \*\*状态主体\*\*: .*\n", "状态主体"),
-        ("Ready 缺『评审方式』", r"^> \*\*评审方式\*\*: .*\n", "评审方式"),
+def a5c_negative_tc(cwd: Path) -> None:
+    """TC 缺少必填段 ⇒ advance exit 1 且目标文件零改动。"""
+    texts = active_fixture_files()
+    materialize_active_fixtures(cwd)
+    target = cwd / TC_REL
+    target.write_text(
+        texts[TC_REL].replace("## 冒烟子集 (Smoke Subset)", "## 冒烟子集已删除"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    before = sha(target)
+    rc, out = _advance(cwd, TC_REL, "--to", "Ready", "--actor", ACTOR)
+    unchanged = sha(target) == before
+    named = "TC-SECTIONS" in out
+    ok = rc == 1 and unchanged and named
+    record("A-5c", ok, f"TC 负例 rc={rc}; 零改动={unchanged}; 点名 TC-SECTIONS={named}")
+
+
+def a5b_human_actor_guard(cwd: Path) -> None:
+    """三层都拒绝把非 agent:<id> 作为 --actor 的推进，且不产生任何写入。"""
+    cases = [
+        ("PRD", PRD_REL, [], lambda: sha(cwd / PRD_REL), lambda: sha(cwd / PRD_REL)),
+        ("TD", TD_REL, [PRD_REL], lambda: _tree_digests([cwd / TD_REL]), lambda: _tree_digests([cwd / TD_REL])),
+        ("TC", TC_REL, [PRD_REL, TD_REL], lambda: sha(cwd / TC_REL), lambda: sha(cwd / TC_REL)),
     ]
-    misses: list[str] = []
-    for name, pattern, keyword in cases:
-        prd.write_text(re.sub(pattern, "", ready, count=1, flags=re.M), encoding="utf-8", newline="\n")
-        rc, out = py_run(["scripts/check-md-schema.py", "prd/2026-11-22/layer-checklist.md"], cwd)
-        if rc == 1 and keyword in out:
+    bad: list[str] = []
+    for label, target_rel, upstreams, snapshot, current in cases:
+        materialize_active_fixtures(cwd)
+        setup_failed = False
+        for upstream in upstreams:
+            up_rc, up_out = _advance(cwd, upstream, "--to", "Ready", "--actor", ACTOR)
+            if up_rc != 0:
+                bad.append(f"{label} 前置推进失败 rc={up_rc}: {up_out.strip()[:160]}")
+                setup_failed = True
+                break
+        if setup_failed:
             continue
-        misses.append(f"{name}(rc={rc},输出含关键字={keyword in out})")
-
-    # 取值域反例:状态依据 / 评审方式
-    for name, text, keyword in [
-        ("agent 署名 + 『人工介入』",
-         re.sub(r"^> \*\*评审方式\*\*: .*$", "> **评审方式**: 人工介入", ready, count=1, flags=re.M),
-         "评审方式"),
-        ("状态依据取值非法",
-         re.sub(r"^> \*\*状态依据\*\*: .*$", "> **状态依据**: 我觉得可以", ready, count=1, flags=re.M),
-         "状态依据"),
-        ("评审方式取值非法",
-         re.sub(r"^> \*\*评审方式\*\*: .*$", "> **评审方式**: 随便", ready, count=1, flags=re.M),
-         "评审方式"),
-    ]:
-        prd.write_text(text, encoding="utf-8", newline="\n")
-        rc, out = py_run(["scripts/check-md-schema.py", "prd/2026-11-22/layer-checklist.md"], cwd)
-        if rc == 1 and keyword in out:
-            continue
-        misses.append(f"{name}(rc={rc},输出含关键字={keyword in out})")
-
-    prd.write_text(original, encoding="utf-8", newline="\n")
-    if misses:
-        record("A-12", False, "制品级门禁未拦截: " + "; ".join(misses))
+        before = snapshot()
+        rc, out = _advance(cwd, target_rel, "--to", "Ready", "--actor", "alice")
+        unchanged = current() == before
+        named = "只接受" in out and "agent:<id>" in out
+        if not (rc == 1 and unchanged and named):
+            bad.append(f"{label}(rc={rc},零改动={unchanged},点名actor守卫={named})")
+    if bad:
+        record("A-5b", False, "actor 守卫异常: " + "; ".join(bad))
     else:
-        record("A-12", True, "6 个 Ready 态反例全部被 check-md-schema 拦截(rc=1 且点名)")
+        record("A-5b", True, "PRD/TD/TC 均拒绝裸 handle 作为 --actor: exit 1 且零改动")
+
+
+def a5w_failed_write_is_atomic(cwd: Path) -> None:
+    """目的文件不可替换时，写路径报失败、保留原文、清掉同目录临时文件。"""
+    materialize_active_fixtures(cwd)
+    target = cwd / PRD_REL
+    before = sha(target)
+    original_mode = target.stat().st_mode
+    parent_mode = target.parent.stat().st_mode
+    if os.name == "nt":
+        # Windows: 只读目的文件让 os.replace 失败；临时文件已写但尚未替换。
+        os.chmod(target, stat.S_IREAD)
+    else:
+        # POSIX: 目录不可写让同目录临时文件无法创建/替换。
+        os.chmod(target.parent, parent_mode & ~0o222)
+    try:
+        rc, out = _advance(cwd, PRD_REL, "--to", "Ready", "--actor", ACTOR)
+    finally:
+        if os.name == "nt":
+            os.chmod(target, original_mode)
+        else:
+            os.chmod(target.parent, parent_mode)
+    unchanged = sha(target) == before
+    debris = _temp_write_debris(cwd)
+    told = "未做任何修改" in out
+    ok = rc == 2 and unchanged and told and not debris
+    record(
+        "A-5w",
+        ok,
+        f"写入失败 rc={rc}（期望 2）; 原文未变={unchanged}; 无残留临时文件={not debris}; 明示未修改={told}",
+    )
+
+
+# ---------------------------------------------------------------- A-6 机器推进写路径
+def _ready_defects(text: str, layer_prefix: str) -> list[str]:
+    defects: list[str] = []
+    if "> **状态**: Ready" not in text.splitlines():
+        defects.append("状态不是 Ready")
+    if "> **状态主体**: " + ACTOR not in text.splitlines():
+        defects.append("状态主体不是验收 actor")
+    if not re.search(rf"^> \*\*状态依据\*\*: criteria:{layer_prefix}-", text, flags=re.M):
+        defects.append(f"状态依据不是 {layer_prefix} 的 criteria 集合")
+    if "> **评审人**: " + ACTOR not in text.splitlines():
+        defects.append("评审人未写成机器 actor")
+    if not re.search(r"^> \*\*评审日期\*\*: \d{4}-\d{2}-\d{2}$", text, flags=re.M):
+        defects.append("评审日期格式不符")
+    if "> **评审结论**: 通过" not in text.splitlines():
+        defects.append("评审结论不是通过")
+    if "> **评审方式**: 自动判据" not in text.splitlines():
+        defects.append("评审方式不是自动判据")
+    if "decision:" in text:
+        defects.append("出现旧 decision 留痕")
+    return defects
+
+
+def a6_advance_writes_the_artifact(cwd: Path) -> None:
+    """PRD Draft → Ready: 只改状态/复审并保留完整可复核的写路径。"""
+    materialize_active_fixtures(cwd)
+    target = cwd / PRD_REL
+    rc, out = _advance(cwd, PRD_REL, "--to", "Ready", "--actor", ACTOR)
+    text = target.read_text(encoding="utf-8")
+    defects = [] if rc == 0 and "已推进" in out else [f"advance rc={rc}: {out.strip()[:200]}"]
+    if rc == 0:
+        defects += _ready_defects(text, "PRD")
+        criteria_rc, criteria_out = _ssdctl(cwd, "criteria", PRD_REL)
+        if criteria_rc != 0:
+            defects.append(f"推进后判据 rc={criteria_rc}: {criteria_out.strip()[:160]}")
+        schema_rc, schema_out = _schema(cwd, PRD_REL)
+        if schema_rc != 0:
+            defects.append(f"推进后字段校验 rc={schema_rc}: {schema_out.strip()[:160]}")
+        evidence_rc, _ = _ssdctl(cwd, "evidence", "--artifact", PRD_REL)
+        if evidence_rc != 2:
+            defects.append(f"已移除的 evidence 命令 rc={evidence_rc}（期望 2）")
+        debris = _temp_write_debris(target.parent)
+        if debris:
+            defects.append(f"残留临时文件 {debris}")
+    ok = not defects
+    record(
+        "A-6",
+        ok,
+        "PRD Draft→Ready 已写入状态/依据/复审，判据与字段校验通过，无旧 control 留痕"
+        if ok
+        else "PRD 写路径异常: " + "; ".join(defects),
+    )
+
+
+def a6t_advance_td(cwd: Path) -> None:
+    """TD 仅在其 PRD 已 Ready 后推进；四文件中只改 README 入口。"""
+    materialize_active_fixtures(cwd)
+    up_rc, up_out = _advance(cwd, PRD_REL, "--to", "Ready", "--actor", ACTOR)
+    if up_rc != 0:
+        record("A-6t", False, f"前置 PRD 推进失败 rc={up_rc}: {up_out.strip()[:200]}")
+        return
+    sub_before = {name: sha(cwd / TD_REL / name) for name in TD_SUBFILES}
+    rc, out = _advance(cwd, TD_REL, "--to", "Ready", "--actor", ACTOR)
+    target = cwd / TD_README_REL
+    text = target.read_text(encoding="utf-8")
+    defects = [] if rc == 0 and "已推进" in out else [f"advance rc={rc}: {out.strip()[:200]}"]
+    if rc == 0:
+        defects += _ready_defects(text, "TD")
+        if any(sha(cwd / TD_REL / name) != digest for name, digest in sub_before.items()):
+            defects.append("TD 子文件被意外改写")
+        criteria_rc, criteria_out = _ssdctl(cwd, "criteria", TD_REL)
+        if criteria_rc != 0:
+            defects.append(f"推进后判据 rc={criteria_rc}: {criteria_out.strip()[:160]}")
+        schema_rc, schema_out = _schema(cwd, TD_README_REL)
+        if schema_rc != 0:
+            defects.append(f"推进后字段校验 rc={schema_rc}: {schema_out.strip()[:160]}")
+        debris = _temp_write_debris(cwd / TD_REL)
+        if debris:
+            defects.append(f"残留临时文件 {debris}")
+    ok = not defects
+    record(
+        "A-6t",
+        ok,
+        "TD(四文件) Draft→Ready 仅改 README 入口，判据与字段校验通过"
+        if ok
+        else "TD 写路径异常: " + "; ".join(defects),
+    )
+
+
+def a6c_advance_tc(cwd: Path) -> None:
+    """可选 TC 在 PRD/TD 均 Ready 后可推进，字段与复审同样由机器完整落盘。"""
+    materialize_active_fixtures(cwd)
+    for upstream in (PRD_REL, TD_REL):
+        up_rc, up_out = _advance(cwd, upstream, "--to", "Ready", "--actor", ACTOR)
+        if up_rc != 0:
+            record("A-6c", False, f"前置推进 {upstream} 失败 rc={up_rc}: {up_out.strip()[:200]}")
+            return
+    target = cwd / TC_REL
+    rc, out = _advance(cwd, TC_REL, "--to", "Ready", "--actor", ACTOR)
+    text = target.read_text(encoding="utf-8")
+    defects = [] if rc == 0 and "已推进" in out else [f"advance rc={rc}: {out.strip()[:200]}"]
+    if rc == 0:
+        defects += _ready_defects(text, "TC")
+        criteria_rc, criteria_out = _ssdctl(cwd, "criteria", TC_REL)
+        if criteria_rc != 0:
+            defects.append(f"推进后判据 rc={criteria_rc}: {criteria_out.strip()[:160]}")
+        schema_rc, schema_out = _schema(cwd, TC_REL)
+        if schema_rc != 0:
+            defects.append(f"推进后字段校验 rc={schema_rc}: {schema_out.strip()[:160]}")
+        debris = _temp_write_debris(target.parent)
+        if debris:
+            defects.append(f"残留临时文件 {debris}")
+    ok = not defects
+    record(
+        "A-6c",
+        ok,
+        "可选 Test Case Draft→Ready 已写入状态/依据/复审，判据与字段校验通过"
+        if ok
+        else "Test Case 写路径异常: " + "; ".join(defects),
+    )
+
+
+# ---------------------------------------------------------------- A-7 人类署名回路
+def _with_human_review(text: str) -> str:
+    for key, value in HUMAN_REVIEW.items():
+        text, count = re.subn(
+            rf"^> \*\*{re.escape(key)}\*\*:.*$",
+            f"> **{key}**: {value}",
+            text,
+            count=1,
+            flags=re.M,
+        )
+        if count != 1:
+            raise ValueError(f"夹具缺少复审字段 {key}")
+    return text
+
+
+def a7_human_loop(cwd: Path) -> None:
+    """人工已署名的复审块在 PRD/TD/TC 上均被原样保留，机器只推进状态。"""
+    files = active_fixture_files()
+    cases = [
+        ("PRD", PRD_REL, [], []),
+        ("TD", TD_REL, [PRD_REL], [TD_README_REL]),
+        ("TC", TC_REL, [PRD_REL, TD_REL], [TC_REL]),
+    ]
+    bad: list[str] = []
+    for label, target_rel, upstreams, entry_rels in cases:
+        materialize_active_fixtures(cwd)
+        setup_failed = False
+        for upstream in upstreams:
+            up_rc, up_out = _advance(cwd, upstream, "--to", "Ready", "--actor", ACTOR)
+            if up_rc != 0:
+                bad.append(f"{label} 前置推进失败 rc={up_rc}: {up_out.strip()[:160]}")
+                setup_failed = True
+                break
+        if setup_failed:
+            continue
+        entry_rel = entry_rels[0] if entry_rels else PRD_REL
+        entry = cwd / entry_rel
+        entry.write_text(_with_human_review(files[entry_rel]), encoding="utf-8", newline="\n")
+        expected = [f"> **{key}**: {value}" for key, value in HUMAN_REVIEW.items()]
+        rc, out = _advance(cwd, target_rel, "--to", "Ready")
+        text = entry.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        kept = all(line in lines for line in expected)
+        status_ok = "> **状态**: Ready" in lines and f"> **状态主体**: {DEFAULT_ACTOR}" in lines
+        no_shadow = "decision:" not in text
+        if not (rc == 0 and "已推进" in out and kept and status_ok and no_shadow):
+            bad.append(
+                f"{label}(rc={rc},人工复审原样={kept},状态/默认actor={status_ok},无旧留痕={no_shadow})"
+            )
+    if bad:
+        record("A-7", False, "人类署名回路异常: " + "; ".join(bad))
+    else:
+        record("A-7", True, "PRD/TD/TC 均保留四行人工复审原文；显式推进只改状态，无旧 control 留痕")
+
+
+# ---------------------------------------------------------------- A-8 调度依赖
+def _scan_artifacts(cwd: Path) -> dict[str, dict]:
+    rc, out = _ssdctl(cwd, "scan", "--json")
+    if rc != 0:
+        raise RuntimeError(f"scan --json rc={rc}: {out.strip()[:200]}")
+    payload = json.loads(out)
+    return {item["path"]: item for item in payload["artifacts"]}
+
+
+def a8_dispatch(cwd: Path) -> None:
+    """依赖许可: PRD Draft 挡 TD；PRD Ready 放 TD；TD Ready 才放可选 TC。"""
+    materialize_active_fixtures(cwd)
+    bad: list[str] = []
+    artifacts = _scan_artifacts(cwd)
+    for layer, rel in (("prd", PRD_REL), ("td", TD_REL), ("test-case", TC_REL)):
+        if rel not in artifacts:
+            bad.append(f"初始扫描未发现 {layer} 夹具 {rel}")
+    if not bad:
+        prd0, td0, tc0 = artifacts[PRD_REL], artifacts[TD_REL], artifacts[TC_REL]
+        if not (prd0["dispatchable"] and prd0["dependency_permission"] == "committable"):
+            bad.append(f"初始 PRD 应可调度, 实为 {prd0['dispatchable']}/{prd0['dependency_permission']}")
+        if not (not td0["dispatchable"] and td0["dependency_permission"] == "draftable"):
+            bad.append(f"PRD Draft 时 TD 应 blocked/draftable, 实为 {td0['dispatchable']}/{td0['dependency_permission']}")
+        if not (not tc0["dispatchable"] and tc0["dependency_permission"] == "draftable"):
+            bad.append(f"上游均 Draft 时 TC 应 blocked/draftable, 实为 {tc0['dispatchable']}/{tc0['dependency_permission']}")
+
+    rc, out = _advance(cwd, PRD_REL, "--to", "Ready", "--actor", ACTOR)
+    if rc != 0:
+        bad.append(f"推进 PRD Ready 失败 rc={rc}: {out.strip()[:160]}")
+    else:
+        artifacts = _scan_artifacts(cwd)
+        prd1, td1, tc1 = artifacts[PRD_REL], artifacts[TD_REL], artifacts[TC_REL]
+        if not (prd1["dispatchable"] and prd1["state"] == "Ready"):
+            bad.append(f"PRD 应 Ready 且可调度: {prd1['state']}/{prd1['dispatchable']}")
+        if not (td1["dispatchable"] and td1["dependency_permission"] == "committable" and td1["state"] == "Draft"):
+            bad.append(f"PRD Ready 后 TD 应可派发: {td1['dispatchable']}/{td1['dependency_permission']}/{td1['state']}")
+        if not (not tc1["dispatchable"] and tc1["dependency_permission"] == "draftable"):
+            bad.append(f"TD 尚 Draft 时 TC 仍应 blocked/draftable: {tc1['dispatchable']}/{tc1['dependency_permission']}")
+
+        rc2, out2 = _advance(cwd, TD_REL, "--to", "Ready", "--actor", ACTOR)
+        if rc2 != 0:
+            bad.append(f"推进 TD Ready 失败 rc={rc2}: {out2.strip()[:160]}")
+        else:
+            artifacts = _scan_artifacts(cwd)
+            td2, tc2 = artifacts[TD_REL], artifacts[TC_REL]
+            if not (td2["dispatchable"] and td2["state"] == "Ready"):
+                bad.append(f"TD 应 Ready 且可调度: {td2['state']}/{td2['dispatchable']}")
+            if not (
+                tc2["dispatchable"]
+                and tc2["state"] == "Draft"
+                and tc2["dependency_permission"] == "committable"
+                and tc2["upstream_states"] == ["Ready", "Ready"]
+            ):
+                bad.append(
+                    "PRD+TD Ready 后可选 TC 应可派发且上游为 Ready,Ready: "
+                    f"{tc2['dispatchable']}/{tc2['dependency_permission']}/{tc2['upstream_states']}"
+                )
+    ok = not bad
+    record(
+        "A-8",
+        ok,
+        "调度三态符合: PRD Draft 挡 TD/TC → PRD Ready 放 TD → TD Ready 放可选 TC（均经真实 scan）"
+        if ok
+        else "调度异常: " + "; ".join(bad),
+    )
+
+
+# ---------------------------------------------------------------- A-11 活动层统计
+def a11_stats(cwd: Path) -> None:
+    """在隔离的小工作区里:只有生成的三层夹具也计入统计，且旧 Plan 行被清干净。"""
+    stats_root = cwd.parent / "stats-only"
+    stats_root.mkdir()
+    (stats_root / "README.md").write_text(
+        "# 统计样例\n\n"
+        "## 规格统计\n\n"
+        "<!-- prd-stats:begin -->\n"
+        "> 过期内容\n\n"
+        "| 层 | 制品 | 数量 | 状态分布 |\n"
+        "|------|------|:---:|---------|\n"
+        "| Layer 3 | Plan | 99 | Deprecated 99 |\n"
+        "<!-- prd-stats:end -->\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    materialize_active_fixtures(stats_root)
+    base = [str(cwd / "scripts/sync-stats.py"), "--root", str(stats_root), "--json"]
+    rc, out = py_run(base, cwd)
+    rc2, out2 = py_run([*base, "--check"], cwd)
+    bad: list[str] = []
+    expected = {"prd": 1, "tech_design": 1, "test": 1, "matrix_edges": 0}
+    try:
+        write_payload = json.loads(out)
+        check_payload = json.loads(out2)
+    except json.JSONDecodeError as exc:
+        record("A-11", False, f"统计 JSON 无法解析: {exc}; write={out.strip()[:200]}; check={out2.strip()[:200]}")
+        return
+    if rc != 0 or write_payload.get("status") != "pass" or write_payload.get("counts") != expected:
+        bad.append(f"写模式 rc={rc}, counts={write_payload.get('counts')}, errors={write_payload.get('errors')}")
+    if rc2 != 0 or check_payload.get("status") != "pass" or check_payload.get("counts") != expected:
+        bad.append(f"回读 --check rc={rc2}, counts={check_payload.get('counts')}, errors={check_payload.get('errors')}")
+    readme = (stats_root / "README.md").read_text(encoding="utf-8")
+    for expected_row in (
+        "| Layer 1 | PRD | 1 | Draft 1 |",
+        "| Layer 2 | Tech Design | 1 | Draft 1 |",
+        "| 可选独立 | Test Case | 1 | Draft 1 |",
+    ):
+        if expected_row not in readme:
+            bad.append(f"统计块缺少 `{expected_row}`")
+    for retired in ("Plan", "Layer 3", "Deprecated", "过期内容"):
+        if retired in readme:
+            bad.append(f"统计块残留 `{retired}`")
+    ok = not bad
+    record(
+        "A-11",
+        ok,
+        "隔离工作区只含生成夹具: sync-stats 写入并 --check 回读 PRD1/TD1/TC1，README 无 Plan/陈旧行"
+        if ok
+        else "统计异常: " + "; ".join(bad),
+    )
+
+
+# ---------------------------------------------------------------- A-12 字段门禁反证
+def _manual_prd_ready(text: str) -> str:
+    values = {
+        "状态": "Ready",
+        "状态主体": ACTOR,
+        "状态时间": "2099-01-01T01:02:03+08:00",
+        "状态依据": "criteria:PRD-SECTIONS",
+        "评审人": ACTOR,
+        "评审日期": "2099-01-02",
+        "评审结论": "通过",
+        "评审方式": "自动判据",
+    }
+    for key, value in values.items():
+        text, count = re.subn(
+            rf"^> \*\*{re.escape(key)}\*\*:.*$",
+            f"> **{key}**: {value}",
+            text,
+            count=1,
+            flags=re.M,
+        )
+        if count != 1:
+            raise ValueError(f"PRD 夹具缺少状态/复审字段 {key}")
+    return text
+
+
+def _drop_line(text: str, key: str) -> str:
+    return re.sub(rf"^> \*\*{re.escape(key)}\*\*:.*\n?", "", text, count=1, flags=re.M)
+
+
+def a12_artifact_gate_counterexamples(cwd: Path) -> None:
+    """三层草稿先过真字段门禁；再证明 PRD 的六种关键坏字段都被拒绝。"""
+    texts = active_fixture_files()
+    materialize_active_fixtures(cwd)
+    bad: list[str] = []
+    for label, target_rel in (("PRD", PRD_REL), ("TD", TD_README_REL), ("TC", TC_REL)):
+        rc, out = _schema(cwd, target_rel)
+        if rc != 0:
+            bad.append(f"正例 {label} 字段校验 rc={rc}: {out.strip()[:160]}")
+    target = cwd / PRD_REL
+    good = _manual_prd_ready(texts[PRD_REL])
+    target.write_text(good, encoding="utf-8", newline="\n")
+    rc, out = _schema(cwd, PRD_REL)
+    if rc != 0:
+        bad.append(f"人工完整 Ready PRD 应通过字段校验, 实为 rc={rc}: {out.strip()[:160]}")
+    cases = [
+        ("缺少状态行", _drop_line(good, "状态"), "状态"),
+        ("缺少状态主体", _drop_line(good, "状态主体"), "状态主体"),
+        ("缺少状态依据", _drop_line(good, "状态依据"), "状态依据"),
+        ("非法状态依据", good.replace("criteria:PRD-SECTIONS", "guess:anything"), "状态依据"),
+        ("缺少评审方式", _drop_line(good, "评审方式"), "评审方式"),
+        ("非法评审方式", good.replace("自动判据", "拍脑袋"), "评审方式"),
+    ]
+    for label, text, keyword in cases:
+        target.write_text(text, encoding="utf-8", newline="\n")
+        case_rc, case_out = _schema(cwd, PRD_REL)
+        if case_rc != 1 or keyword not in case_out:
+            bad.append(f"{label}(rc={case_rc},点名 {keyword}={keyword in case_out})")
+    materialize_active_fixtures(cwd)
+    ok = not bad
+    record(
+        "A-12",
+        ok,
+        "PRD/TD/TC 草稿均过字段门禁；PRD 六种坏状态/复审字段全部 exit 1 并点名关键字段"
+        if ok
+        else "字段门禁异常: " + "; ".join(bad),
+    )
 
 
 # ---------------------------------------------------------------- A-9 文本卫生
@@ -629,39 +1134,56 @@ def main() -> int:
     print(f"=== python: {PY}")
     print(f"=== bash:   {BASH}\n")
 
-    a1_gates(ROOT)
-    a2_new_cli(ROOT)
-    a3_unit_tests(ROOT)
-    a4_counterexample(ROOT)
-    a9_text_hygiene(ROOT)
-    a10_contract_consistency(ROOT)
-    a13_wrapper(ROOT)
+    _guarded("A-1", a1_gates, ROOT)
+    _guarded("A-2", a2_new_cli, ROOT)
+    _guarded("A-3", a3_unit_tests, ROOT)
+    _guarded("A-4", a4_counterexample, ROOT)
+    _guarded("A-9", a9_text_hygiene, ROOT)
+    _guarded("A-10", a10_contract_consistency, ROOT)
+    _guarded("A-13", a13_wrapper, ROOT)
 
-    print("\n=== 临时副本上的写路径/调度测试(不触碰工作树)")
-    clone = copy_repo(ROOT)
+    print("\n=== 临时副本上的写路径/调度测试(自包含夹具;不触碰工作树)")
+    work = Path(tempfile.mkdtemp(prefix="sddfirst-"))
+    clone = work / "repo"
+    keep = "--keep" in args
     try:
-        a5_negative(clone)
-        a5b_human_actor_guard(clone)
-        a6_advance_writes_the_artifact(clone)
-        a7_human_loop(clone)
-        a8_dispatch(clone)
-        # A-8 自建的临时 TD 制品用完即删(不留残件给后续用例,尤其制品级门禁整仓扫描)
-        shutil.rmtree(clone / "tech_design/2026-11-22-acceptance", ignore_errors=True)
-        a12_artifact_gate_counterexamples(clone)
-    finally:
-        if "--keep" not in args:
-            shutil.rmtree(clone.parent, ignore_errors=True)
+        try:
+            copy_repo(clone)
+        except Exception as exc:  # noqa: BLE001
+            record("A-5", False, f"临时副本创建失败: {type(exc).__name__}: {exc}")
         else:
-            print(f"(kept: {clone})")
+            for check_id, fn in (
+                ("A-5", a5_negative),
+                ("A-5t", a5t_negative_td),
+                ("A-5c", a5c_negative_tc),
+                ("A-5b", a5b_human_actor_guard),
+                ("A-5w", a5w_failed_write_is_atomic),
+                ("A-6", a6_advance_writes_the_artifact),
+                ("A-6t", a6t_advance_td),
+                ("A-6c", a6c_advance_tc),
+                ("A-7", a7_human_loop),
+                ("A-8", a8_dispatch),
+                ("A-11", a11_stats),
+                ("A-12", a12_artifact_gate_counterexamples),
+            ):
+                _guarded(check_id, fn, clone)
+    finally:
+        if keep:
+            print(f"(kept: {work})")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
 
     if "--write" in args:
-        rc, out = py_run(["scripts/sync-stats.py"], ROOT)
-        rc2, out2 = sh(f'"{GIT}" status --porcelain -- README.md', ROOT)
-        record(
-            "A-1w",
-            rc2 == 0 and not out2.strip(),
-            f"sync-stats 写模式 rc={rc}; 漂移条目: {out2.strip() or '无'}",
-        )
+        try:
+            rc, out = py_run(["scripts/sync-stats.py"], ROOT)
+            rc2, out2 = sh(f'"{GIT}" status --porcelain -- README.md', ROOT)
+            record(
+                "A-1w",
+                rc == 0 and rc2 == 0 and not out2.strip(),
+                f"sync-stats 写模式 rc={rc}; 漂移条目: {out2.strip() or '无'}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            record("A-1w", False, f"写模式检查异常: {type(exc).__name__}: {exc}")
 
     print("\n" + "=" * 62)
     failed = [r for r in RESULTS if not r[1]]
