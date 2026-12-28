@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     scan = sub.add_parser("scan", help="扫描制品并打印派生视图(不落盘)")
     scan.add_argument("--json", action="store_true", help="输出 JSON")
-    scan.add_argument("--layer", default=None, help="只处理某一层(prd/td/plan/test-case)")
+    scan.add_argument("--layer", default=None, help="只处理某一层(prd/td/test-case)")
     scan.add_argument("--check", action="store_true", help="跨制品一致性检查(上游闸门/三件套原子性/字段自洽),不通过退 1")
 
     criteria = sub.add_parser("criteria", help="对单个制品跑判据(或用 --repo 只跑仓库层判据)")

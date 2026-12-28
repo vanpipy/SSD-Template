@@ -2,13 +2,14 @@
 """check-md-schema.py — M3 / M4 / M5: 规格制品的必填段、状态枚举与阶段感知门禁
 
 这是 MD Schema 门禁的**单进程 Python 端口**(取代原 bash 实现):
-  * stdout 与原实现逐字节相同, 退出码相同(0=通过 1=存在违规 2=调用/环境错误);
+  * 退出码与原实现相同(0=通过 1=存在违规 2=调用/环境错误);
   * 运行期**不 fork 任何子进程** —— 原件里的 awk / grep / sed / tr / cut 由等价的
-    Python 实现取代。逐条对应关系见本仓 scripts/tests/fixtures/md-schema-corpus.json 的 rules 字段。
+    Python 实现取代。P0 起 Plan 层退役: 本门禁不再发现、校验或提示 Plan 制品,
+    退役前的输出一致性不再适用; fixture 的 golden 已按现行契约更新。
 
 权威规则(契约 §1):
   M3 状态枚举统一 4 值 Draft | Ready | Implemented | Deprecated
-     PRD / Tech Design(README.md) / Plan 读 `> **状态**: X`;
+     PRD / Tech Design(README.md) 读 `> **状态**: X`;
      Test Case 读元信息表 `| **状态** | X |`; 值可带说明后缀(前缀匹配);
      非法值 = 违规; 缺状态行 = 违规(否则阶段无法判定)。
   M4 阶段感知(Stage-aware):
@@ -24,9 +25,6 @@
               每个子文件必须有 `## 门禁清单` 与 `## 变更记录`
      TD v3 → README/decisions/data-model/api-contracts/scenario-mapping/quality
               6 个必填 + interactions.md 条件必填
-     Plan → ## 变更清单 + `### Change #1:`/`#### Change #1:` + `### V-1:`
-             + ## 跨文件引用对账 + ## 复审
-             (v2 单段 Plan 不再是豁免, 一律判违规 —— 决策 D4)
      TestCase → 元信息 7 必填行 + ## 用例总览 + 状态枚举
              + Ready/Implemented 时必须有 `{topic}-key-points.md` 伴生
 
@@ -302,7 +300,7 @@ def file_without_section(lines, prefix):
 
 
 def read_state(lines):
-    """状态行取值(PRD / TD README / Plan): `> **状态**: X`。"""
+    """状态行取值(PRD / TD README): `> **状态**: X`。"""
     for line in lines:
         if STATE_LINE_RE.match(line):
             value = VALUE_AFTER_COLON_RE.sub('', line, count=1)
@@ -672,35 +670,6 @@ def check_td_dir(directory, rel):
     check_review_block(rel + '/README.md', readme_lines, EFFECTIVE_STAGE)
 
 
-def check_plan(lines, rel):
-    """Plan 制品校验(M5 + M3 + M4)。"""
-    global STATE_TOKEN
-    raw = read_state(lines)
-    if check_state_value(rel, raw):
-        stage = ''
-    else:
-        stage = STATE_TOKEN
-    apply_stage_override(rel, stage)
-    check_status_meta(rel, lines, EFFECTIVE_STAGE)
-
-    if not grep_any(lines, re.compile('^##[' + WS + r']+变更清单')):
-        err('%s — 缺少必填段 `## 变更清单 (Changes)`' % rel)
-    if not grep_any(lines, re.compile('^##[' + WS + r']+跨文件引用对账')):
-        err('%s — 缺少必填段 `## 跨文件引用对账`' % rel)
-
-    if grep_any(lines, re.compile(r'^### Change #1:|^#### Change #1:')):
-        pass
-    elif grep_any(lines, re.compile(r'^### Change #[0-9]+:|^#### Change #[0-9]+:')):
-        err('%s — 变更条目必须从 `### Change #1:` 开始编号' % rel)
-    else:
-        err('%s — v2 单段 Plan 不再被接受(决策 D4): 缺少 `### Change #1:` / `#### Change #1:`' % rel)
-
-    if not grep_any(lines, re.compile(r'^### V-1:')):
-        err('%s — 缺少 `### V-1:`(验证用例定义)' % rel)
-
-    check_review_block(rel, lines, EFFECTIVE_STAGE)
-
-
 def check_testcase(lines, rel, file_path):
     """Test Case 制品校验(M5 + M3 + M4)。"""
     global STATE_TOKEN
@@ -784,10 +753,9 @@ def rel_path(path):
 
 
 def discover():
-    """返回四层的制品列表(顺序与 bash 的 discover() 一致)。"""
+    """返回现行三层的制品列表(PRD、Tech Design、Test Case; Plan 已退役)。"""
     prd_artifacts = []
     td_artifacts = []
-    plan_artifacts = []
     tc_artifacts = []
 
     if os.path.isdir(ROOT + '/prd'):
@@ -810,17 +778,6 @@ def discover():
                 continue
             td_artifacts.append(directory)
 
-    if os.path.isdir(ROOT + '/plan'):
-        for directory in list_dirs(ROOT + '/plan'):
-            name = os.path.basename(directory.rstrip('/'))
-            if not DATETOPIC_RE.match(name):
-                continue
-            topic = '-'.join(name.split('-')[3:])
-            path = directory + topic + '.md'
-            if not os.path.isfile(path):
-                continue
-            plan_artifacts.append(path)
-
     if os.path.isdir(ROOT + '/test_cases'):
         for directory in list_dirs(ROOT + '/test_cases'):
             name = os.path.basename(directory.rstrip('/'))
@@ -838,13 +795,13 @@ def discover():
                     continue
                 tc_artifacts.append(path)
 
-    return prd_artifacts, td_artifacts, plan_artifacts, tc_artifacts
+    return prd_artifacts, td_artifacts, tc_artifacts
 
 
 # --- 主流程 ---
 def run_whole_repo():
     global CHECKED
-    prd_artifacts, td_artifacts, plan_artifacts, tc_artifacts = discover()
+    prd_artifacts, td_artifacts, tc_artifacts = discover()
 
     if prd_artifacts:
         for path in prd_artifacts:
@@ -861,13 +818,6 @@ def run_whole_repo():
     else:
         note('层未启用或无制品(跳过 Tech Design 校验): tech_design/')
 
-    if plan_artifacts:
-        for path in plan_artifacts:
-            check_plan(read_lines(path), rel_path(path))
-            CHECKED += 1
-    else:
-        note('层未启用或无制品(跳过 Plan 校验): plan/')
-
     if tc_artifacts:
         for path in tc_artifacts:
             check_testcase(read_lines(path), rel_path(path), path)
@@ -883,7 +833,7 @@ def run_single_target(target):
         if rel.startswith('tech_design/'):
             check_td_dir(target, rel)
             CHECKED += 1
-        elif rel in ('prd', 'tech_design', 'plan', 'test_cases'):
+        elif rel in ('prd', 'tech_design', 'test_cases'):
             _err_out('%s: 层根目录不能作为单文件校验目标: %s\n' % (SCRIPT_PATH, rel))
             return 2
         else:
@@ -898,12 +848,10 @@ def run_single_target(target):
     elif len(parts) == 3 and parts[0] == 'tech_design':
         directory = target.rsplit('/', 1)[0]
         check_td_dir(directory, '/'.join(parts[:-1]))
-    elif len(parts) == 3 and parts[0] == 'plan':
-        check_plan(read_lines(target), rel)
     elif len(parts) == 3 and parts[0] == 'test_cases':
         check_testcase(read_lines(target), rel, target)
     else:
-        _err_out('%s: 无法识别的文件类型(只支持 prd/ tech_design/ plan/ test_cases/ 下的制品): %s\n'
+        _err_out('%s: 无法识别的文件类型(只支持 prd/ tech_design/ test_cases/ 下的制品): %s\n'
                  % (SCRIPT_PATH, rel))
         return 2
     CHECKED += 1

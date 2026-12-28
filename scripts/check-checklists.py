@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """权威清单一致性检查(仓内门禁 · `GATE_SCRIPTS` 第 8 条)。
 
-校验对象:`schema/{prd,tech_design,plan,test_case}-checklist.md` 四份权威清单。
+校验对象:`schema/{prd,tech_design,test_case}-checklist.md` 三份现行权威清单。
+Plan 层已退役, 不再有清单可校验; 若仓内出现 plan 层判据, 只作提示、不纳入并集。
 判定它们与 `schema/criteria.json` 的层判据集是否逐字一致 —— 判据增删或改写时,
 清单若不同提交同步,机器判定与人工签署就会指向两份不同的必填项集合。
 
 判据(任一不满足 ⇒ exit 1 并指名到行):
-  1. 四份文件存在;
+  1. 三份文件存在;
   2. 头部三行(层码 / 适用路径 / 判据集)存在且非空, 层码与文件对应;
   3. 必填段 `## 清单条目 (Checklist Items)` 与 `## 变更记录 (Change Log)` 存在;
   4. 表头逐字 `| 项 id | 来源 | 要求 | 判定方 |`;
@@ -21,7 +22,7 @@
  12. 人工/脚本行 id 不得是已存在的判据 id(故只能是 GATE-*);
  13. 脚本项行的「要求」列必须引用仓内真实存在的脚本路径;
  14. 变更记录至少 1 条数据行, 首行日期形如 YYYY-MM-DD;
- 15. 全局: 四份文件的判据项并集 == criteria.json 全部非 repo 层 id, 两两不相交, repo 层 id 不得出现。
+ 15. 全局: 三份文件的判据项并集 == criteria.json 全部非 repo 层 id, 两两不相交, repo 层 id 不得出现。
 
 退出码:0 = 通过 / 1 = 存在违规 / 2 = 用法或环境错误(与仓内其它门禁同口径)。
 用法:python scripts/check-checklists.py [--root <仓根>] [--json]
@@ -55,7 +56,6 @@ USAGE = (
 LAYERS: tuple[tuple[str, str, str], ...] = (
     ("PRD", "prd-checklist.md", "prd"),
     ("TD", "tech_design-checklist.md", "td"),
-    ("PLAN", "plan-checklist.md", "plan"),
     ("TC", "test_case-checklist.md", "test-case"),
 )
 
@@ -338,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             if item_id in seen_global:
                 rep.fail(
                     f"{filename}: 判据项 {item_id} 与 {seen_global[item_id]} 重复"
-                    "(四份清单两两不相交)"
+                    "(三份清单两两不相交)"
                 )
             seen_global[item_id] = filename
 
@@ -346,8 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     extra_layers = sorted(set(criteria_by_layer) - known_layers - {"repo"})
     if extra_layers:
         rep.note(
-            "注意: criteria.json 含四份清单之外的层 "
-            f"{', '.join(extra_layers)}(本门禁只覆盖四份清单对应的层, 未判违规)"
+            "注意: criteria.json 含三份清单之外的层 "
+            f"{', '.join(extra_layers)}(本门禁只覆盖三份清单对应的层, 未判违规)"
         )
 
     non_repo = set().union(*[set(criteria_by_layer.get(layer, {})) for _c, _f, layer in LAYERS])

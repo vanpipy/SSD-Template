@@ -1,21 +1,17 @@
-"""check-naming 门禁的 Python 端口 vs bash 原件 —— 等价性测试。
+"""check-naming 门禁的 corpus 契约测试(现行层: PRD / Tech Design / Test Case)。
 
-契约(端口等价口径 R-1:归一化后逐字节相同 + 同退出码):
+背景:本端口最初是 bash 原件的等价移植(P0 之前的 R-1 口径)。
+P0 起 Plan 层退役:允许层、提示语、制品计数与诊断都按新契约变化,
+仓内 golden(`fixtures/naming-corpus.json`)由更新后的 Python 端口重新生成,
+**不再**主张与退役前的 bash 原件逐字节一致。`source_sha1` 只保留为退役前原件的历史指纹。
+退役前原件已删除, 现场差分用例不再运行; 行为由以下证据约束:
 
-* 等价判据 = **归一化后逐字节相同 + 同退出码**,stdout 与 stderr 都要比;
-* 归一化规则(对两侧同时施加,本文件下方给出同规则实现):
-  - 门禁 basename:`check-*.sh` / `check-*.py` 一律 → `{GATE}`(其它门禁同理);
-  - 调用前缀:`bash scripts/` 与 `python scripts/` → `{RUN} scripts/`;
-  - 临时根路径:Windows 形态、JSON 转义后的 Windows 形态、POSIX 形态 → `{ROOT}`;
-* 归一化之外的任何一个字节不同即判失败;
-* 新实现必须用新身份(`check-naming.py`)—— 这是**唯一**允许的差异。
+1. **golden**:每个用例的退出码、stdout、stderr(归一化临时根后)与现行 golden 逐字节一致;
+2. **corpus 契约**:每条规则都有触发用例、标记确实出现在对应输出里、失败用例非零退出;
+3. **变异自证(R-10)**:改坏现行规则, 对应反例必须转红;
+4. **退役回归**:仓根出现 plan/ 目录或同名残留一律报错 exit 1; 正文只是提到 plan 不误判。
 
-本文件同时承担两件事:
-
-1. **差分**:现场重跑 bash 原件与 Python 端口,逐字节比较;
-2. **corpus 契约**:仓内 golden(`fixtures/naming-corpus.json`)由 bash 原件采集,
-   本测试验证端口输出与 golden 一致、golden 的 provenance(原件 SHA-1)未漂移、
-   每条规则都有触发用例、标记确实出现在对应输出里、且变异自证(反例真的能红)。
+临时根路径归一化:Windows 形态、JSON 转义后的 Windows 形态、POSIX 形态 → `{ROOT}`。
 """
 from __future__ import annotations
 
@@ -124,7 +120,7 @@ def run_port(root: Path, args: list[str]) -> tuple[int, bytes, bytes]:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-#: 规则 → 输出里必须出现的标记(取自 bash 原件的真实措辞)。
+#: 规则 → 输出里必须出现的标记(现行门禁的真实措辞; Plan 退役诊断是 P0 新增)。
 #: 只覆盖措辞有辨识度的规则;其余规则靠「触发用例存在」+「退出码语义」保证。
 RULE_MARKERS = {
     "cli-help": "退出码: 0=通过 1=存在违规 2=调用/环境错误",
@@ -146,9 +142,9 @@ RULE_MARKERS = {
     "prd-topic-warn": "疑似 PRD 命名不合规",
     "td-depth-err": "形状错误: tech_design/ 下只允许",
     "td-dir-name-err": "Tech Design 目录名必须为",
-    "plan-depth-err": "形状错误: plan/ 下只允许",
-    "plan-dir-name-err": "Plan 目录名必须为",
-    "plan-name-must-match-dir-err": "Plan 文件名必须等于目录 topic",
+    "plan-retired-err": "Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留",
+    "plan-retired-with-active-artifacts": "Plan 已退役",
+    "prose-plan-mention-ok": "命名与层结构检查通过",
     "tc-depth-err": "形状错误: test_cases/ 下只允许",
     "tc-date-dir-err": "日期目录格式错误(期望 YYYY-MM-DD): test_cases/",
     "tc-topic-err": "测试用例文件名不合法",
@@ -156,7 +152,6 @@ RULE_MARKERS = {
     "target-single-file-ok": "单文件模式: 只检查",
     "target-single-file-depth-err": "形状错误: prd/ 下只允许",
     "target-single-file-topic-warn": "疑似 PRD 命名不合规",
-    "target-single-file-skips-name-check": "单文件模式: 只检查 plan/2026-11-22-feature-a/other.md",
     "target-single-dir-mode": "单目录模式: 只检查",
     "target-bad-layer-dir": "无法识别的层目录",
     "target-bad-layer-file": "无法识别的层路径",
@@ -166,7 +161,8 @@ RULE_MARKERS = {
 #: 这些字符串**不得**出现在对应规则的触发用例输出里 —— 规则的证据是「缺席」而不是「出现」。
 RULE_ABSENT_MARKERS = {
     "cli-double-dash": '"script"',
-    "target-single-file-skips-name-check": "Plan 文件名必须等于目录 topic",
+    "plan-retired-err": "命名与层结构检查通过",
+    "plan-retired-with-active-artifacts": "命名与层结构检查通过",
     "uppercase-suffix-ignored": "feature-a.MD",
 }
 
@@ -176,7 +172,6 @@ RULE_MARKER_SEQUENCES = {
     "mixed-layers-order": [
         "形状错误: prd/",
         "Tech Design 目录名必须为",
-        "Plan 目录名必须为",
         "日期目录格式错误(期望 YYYY-MM-DD): test_cases/",
     ],
 }
@@ -187,8 +182,7 @@ ERROR_MARKERS = [
     "形状错误:",
     "日期目录格式错误",
     "Tech Design 目录名必须为",
-    "Plan 目录名必须为",
-    "Plan 文件名必须等于目录 topic",
+    "Plan 已退役",
     "测试用例文件名不合法",
     "本仓没有任何规格产物",
     "根目录不存在",
@@ -210,15 +204,9 @@ class CheckNamingPortTest(unittest.TestCase):
 
     # ---------- 差分 ----------
 
-    @unittest.skipUnless(
-        os.path.exists(BASH) and ORIGINAL.exists(), NEEDS_ORIGINAL
-    )
+    @unittest.skip("P0 退役 Plan 改变了输出契约(层数/诊断); 退役前 bash 原件不再作为等价基准, 现行行为由 golden 与退役回归约束")
     def test_port_matches_bash_original_byte_for_byte(self) -> None:
-        """R-1:每个用例的 (exit, stdout, stderr) 归一化后逐字节相同。
-
-        需要 bash 原件在场:集成阶段(R-4)删除原件后本用例 skip,
-        而不是 fail —— 届时仓内 corpus 是唯一的行为真源。
-        """
+        """历史差分用例(仅记录退役前的 R-1 口径), P0 起不再运行。"""
         data = load_fixture()
         self.assertGreaterEqual(len(data["cases"]), 40)
         for case in data["cases"]:
@@ -243,7 +231,7 @@ class CheckNamingPortTest(unittest.TestCase):
                     )
 
     def test_port_matches_recorded_golden(self) -> None:
-        """端口输出与仓内 golden(采集自 bash 原件)一致。"""
+        """端口输出与仓内现行 golden 一致(P0 起 golden 由更新后的端口按新契约生成)。"""
         data = load_fixture()
         for case in data["cases"]:
             with self.subTest(case=case["name"]):
@@ -266,7 +254,7 @@ class CheckNamingPortTest(unittest.TestCase):
                     )
 
     def test_golden_records_the_original_fingerprint(self) -> None:
-        """corpus 必须保留原件指纹与身份字段(原件被删后也要成立)。"""
+        """corpus 必须保留退役前原件的历史指纹与身份字段(原件被删后也要成立)。"""
         data = load_fixture()
         self.assertEqual(data["source_gate"], "scripts/check-naming.sh")
         self.assertEqual(data["gate"], "scripts/check-naming.py")
@@ -438,13 +426,22 @@ class CheckNamingPortTest(unittest.TestCase):
             "tc-depth3",
         )
 
-    def test_mutation_breaks_plan_name_rule(self) -> None:
-        """把 plan 的目录名判定改坏,plan 文件名反例必须转红。"""
+    def test_mutation_breaks_plan_retirement_gate(self) -> None:
+        """把退役检测短路成永不命中, 现行制品齐全但残留 plan/ 的反例必须转红。"""
         self._assert_mutation_flips_case(
-            'elif layer == "plan":',
-            "if not DATETOPIC_RE.fullmatch(pdir):",
-            "if False:",
-            "plan-bad-dir",
+            "PLAN_RETIRED_ERR =",
+            'plan_retired = os.path.lexists(os.path.join(str(root), "plan"))',
+            "plan_retired = False",
+            "plan-retired-with-active-artifacts",
+        )
+
+    def test_mutation_drops_plan_retirement_diagnostic(self) -> None:
+        """保留 exit 1 但不再输出退役诊断, plan 残留用例的 golden 必须转红。"""
+        self._assert_mutation_flips_case(
+            "PLAN_RETIRED_ERR =",
+            "reporter.err(PLAN_RETIRED_ERR)",
+            "pass",
+            "plan-retired",
         )
 
 

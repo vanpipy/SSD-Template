@@ -2,10 +2,17 @@
 # -*- coding: utf-8 -*-
 """check-traceability.py — 跨文件引用追溯校验(单进程 Python 端口)
 
-与 `check-traceability.sh`(bash 原件)行为等价:
-  - 同一套 CLI(--json / --root DIR / TARGET / --help;--stage 一律拒绝)
-  - 同一套退出码(0=通过 1=违规 2=调用错误/环境错误)
-  - 逐字节相同的 stdout(含 ANSI 颜色、JSON 单行、错误文案与顺序)
+最初与 `check-traceability.sh`(bash 原件)行为等价; P0 起 Plan 层退役,
+本门禁只保留现行制品的追溯:
+  - PRD ↔ Tech Design 的场景映射、上游引用与 Deprecated 级联;
+  - Test Case 元信息里的上游引用存在性;
+  - 根 README 的关系边表 / 用例登记表与 PRD 制品的一致性。
+Plan 的 T2/T3/T4/T11/T12 等边、级联与引用逻辑全部移除, 不再计入检查数。
+因此 stdout 与退役前的 bash 原件不再逐字节一致, fixture golden 已按现行契约更新。
+
+CLI 与退出码不变:
+  - --json / --root DIR / TARGET / --help;--stage 一律拒绝
+  - 0=通过 1=违规 2=调用错误/环境错误
 
 移植说明(语义对照、awk↔re 差异、路径呈现)见
 `scripts/tests/fixtures/traceability-corpus.json` 的 rules 字段。
@@ -356,17 +363,15 @@ def _section_after_heading(lines, heading_re):
 # --- 制品发现(全深度扫描 + 形状判定) ---
 PRD_ARTIFACTS = []
 TD_DIRS = []
-PLAN_FILES = []
 TC_FILES = []
 HAS_PRD_LAYER = 0
 HAS_TD_LAYER = 0
-HAS_PLAN_LAYER = 0
 HAS_TC_LAYER = 0
 
 
 def discover():
-    global PRD_ARTIFACTS, TD_DIRS, PLAN_FILES, TC_FILES
-    global HAS_PRD_LAYER, HAS_TD_LAYER, HAS_PLAN_LAYER, HAS_TC_LAYER
+    global PRD_ARTIFACTS, TD_DIRS, TC_FILES
+    global HAS_PRD_LAYER, HAS_TD_LAYER, HAS_TC_LAYER
 
     names = _listdir_names(ROOT + '/prd')
     if names is not None:
@@ -395,26 +400,6 @@ def discover():
             TD_DIRS.append(ROOT + '/tech_design/' + dn + '/')
             HAS_TD_LAYER = 1
 
-    names = _listdir_names(ROOT + '/plan')
-    if names is not None:
-        for dn in names:
-            if not re.match(DATETOPIC_RE, dn):
-                continue
-            d = ROOT + '/plan/' + dn
-            if not _isdir(d):
-                continue
-            sub = _listdir_names(d)
-            if sub is None:
-                continue
-            for bn in sub:
-                if not bn.endswith('.md'):
-                    continue
-                topic = gnu_basename(bn, '.md')
-                if not re.match(TOPIC_RE, topic):
-                    continue
-                PLAN_FILES.append(d + '/' + bn)
-                HAS_PLAN_LAYER = 1
-
     names = _listdir_names(ROOT + '/test_cases')
     if names is not None:
         for dn in names:
@@ -436,12 +421,10 @@ def discover():
 discover()
 
 # --- 层容错(M11) ---
-if HAS_PLAN_LAYER == 1 and HAS_TD_LAYER == 0:
-    err('存在 Plan 制品但 tech_design 层没有任何 Tech Design — 下游层存在而上游层缺失(契约 M11)')
 if HAS_TD_LAYER == 1 and HAS_PRD_LAYER == 0:
     warn('存在 Tech Design 但 prd 层没有 PRD — 按契约 M11 跳过 PRD↔Tech Design 闭环')
-if HAS_TC_LAYER == 1 and HAS_TD_LAYER == 0 and HAS_PLAN_LAYER == 0:
-    warn('存在 Test Cases 但没有上游 Tech Design/Plan — 按契约 M11 跳过上游闭环')
+if HAS_TC_LAYER == 1 and HAS_TD_LAYER == 0:
+    warn('存在 Test Cases 但没有上游 Tech Design — 按契约 M11 跳过上游闭环')
 
 CHECKED = 0
 EDGE_A = ""
@@ -533,117 +516,6 @@ def process_test_registry(readme):
             err('%s — 用例登记路径不存在: %s' % (rel_of(readme), path))
 
 
-def _changes_without_v(lines):
-    """T4 正向:变更索引里没有 V 引用�� Change 标题行(逐行复刻原件 awk)。"""
-    out = []
-    in_chg = False
-    prev = ''
-    found = False
-    for line in lines:
-        if line.startswith('### Change #') or line.startswith('#### Change #'):
-            if in_chg and not found:
-                out.append(prev)
-            in_chg = True
-            prev = line
-            found = False
-            continue
-        if line.startswith('##'):
-            if in_chg and not found:
-                out.append(prev)
-            in_chg = False
-        if in_chg and re.search(r'(^|[^A-Za-z])V-[0-9]+', line):
-            found = True
-    if in_chg and not found:
-        out.append(prev)
-    return out
-
-
-def _v_section_has_change(lines, v):
-    """T4 反向:V 段内是否出现 `Change #N`。"""
-    h = '### ' + v + ':'
-    p = False
-    for line in lines:
-        if line.startswith(h):
-            p = True
-            continue
-        if p and line.startswith('### '):
-            p = False
-        if p and re.search(r'Change #[0-9]+', line):
-            return True
-    return False
-
-
-def process_plan(pf):
-    """T3 KD 闭环 / T2 V 闭环 / T4 Change↔V / T11 参考 Test Cases。"""
-    global CHECKED
-    rel = rel_of(pf)
-    dir_ = gnu_dirname(pf)
-    CHECKED += 1
-    lines = _read_lines(pf)
-
-    td_ref = ''
-    m = re.search(r'\.\./\.\.?/tech_design/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9_-]+',
-                  '\n'.join(lines))
-    if m:
-        td_ref = m.group(0)
-    td_rel = ''
-    if td_ref:
-        td_abs = abs_norm(dir_ + '/' + td_ref)
-        td_rel = rel_of(td_abs)
-        if not _isdir(ROOT + '/' + td_rel):
-            td_rel = ''
-    if not td_rel:
-        if HAS_TD_LAYER == 1:
-            err('%s — 未引用可解析的 Tech Design(`../../tech_design/{date}-{topic}/`); 上游层存在但引用缺失'
-                % rel)
-    else:
-        kd_src = ''
-        if _isfile(ROOT + '/' + td_rel + '/ards.md'):
-            kd_src = ROOT + '/' + td_rel + '/ards.md'
-        if not kd_src and _isfile(ROOT + '/' + td_rel + '/decisions.md'):
-            kd_src = ROOT + '/' + td_rel + '/decisions.md'
-        if kd_src:
-            for kd in extract_ids('KD-', pf):
-                if not re.search(r'^##' + _WS + '+' + re.escape(kd) + ':',
-                                 '\n'.join(_read_lines(kd_src)), re.M):
-                    err('%s — 引用 %s 但 %s 中没有 `## %s:` 定义' % (rel, kd, rel_of(kd_src), kd))
-        else:
-            warn('%s — Tech Design %s 既无 ards.md 也无 decisions.md, 跳过 KD 闭环' % (rel, td_rel))
-
-    for v in extract_ids('V-', pf):
-        if not re.search(r'^###' + _WS + '+' + re.escape(v) + ':', '\n'.join(lines), re.M):
-            err('%s — 引用 %s 但同文件没有 `### %s:` 定义' % (rel, v, v))
-
-    if re.search(r'^##' + _WS + r'+变更索引', '\n'.join(lines), re.M):
-        for chg in _changes_without_v(lines):
-            for word in chg.split():
-                if word == '':
-                    continue
-                err('%s — %s 未引用任何 V-{n}(Change 段应有 `**验证**: V-{n}`)' % (rel, word))
-
-        defined = set()
-        for line in lines:
-            mm = re.match(r'^###' + _WS + r'+V-[0-9]+:', line)
-            if mm:
-                vv = re.search(r'V-[0-9]+', mm.group(0))
-                if vv:
-                    defined.add(vv.group(0))
-        for v in sorted(defined):
-            if not _v_section_has_change(lines, v):
-                err('%s — %s 已定义但无 Change 关联(Change 段 / 变更索引 / 对账行 / V 段自引均未覆盖)'
-                    % (rel, v))
-
-    refs = []
-    for line in lines:
-        if re.match(r'^' + _WS + r'*>?' + _WS + r'\*\*参考 Test Cases\*\*', line):
-            refs.extend(mm.group(0).replace('`', '')
-                        for mm in re.finditer(r'`[^`]+`', line))
-    for r in ' '.join(refs).split():
-        if r.startswith('test_cases/'):
-            if HAS_TC_LAYER == 1 and not _exists(ROOT + '/' + r):
-                err('%s — 参考 Test Cases 引用不存在: %s' % (rel, r))
-
-
 def process_td(tdd):
     """T1 PRD 场景 → TD 场景映射覆盖。"""
     global CHECKED
@@ -691,31 +563,6 @@ def process_td(tdd):
             % (rel_of(mapping_src), mapping_rows, prd_count))
 
 
-def process_cascade_plan(pf):
-    """T12 父 PRD / 父 TD Deprecated → Plan 应同步降级。"""
-    rel = rel_of(pf)
-    self_state = state_of(pf)
-    lines = _read_lines(pf)
-    text = '\n'.join(lines)
-    m = re.search(r'\.\./\.\./prd/[A-Za-z0-9._/-]+\.md', text)
-    if m:
-        prd_abs = abs_norm(gnu_dirname(pf) + '/' + m.group(0))
-        prd_rel = rel_of(prd_abs)
-        if _isfile(ROOT + '/' + prd_rel):
-            parent_state = state_of(ROOT + '/' + prd_rel)
-            if parent_state == 'Deprecated' and self_state != 'Deprecated':
-                err('%s — 父 PRD 已 Deprecated (%s), Plan 未同步降级 (当前: %s)'
-                    % (rel, prd_rel, self_state if self_state else '未声明'))
-    m = re.search(r'\.\./\.\.?/tech_design/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9_-]+', text)
-    if m:
-        td_rel = 'tech_design/' + gnu_basename(m.group(0))
-        if _isfile(ROOT + '/' + td_rel + '/README.md'):
-            parent_state = state_of(ROOT + '/' + td_rel + '/README.md')
-            if parent_state == 'Deprecated' and self_state != 'Deprecated':
-                err('%s — 父 Tech Design 已 Deprecated (%s), Plan 未同步降级 (当前: %s)'
-                    % (rel, td_rel, self_state if self_state else '未声明'))
-
-
 def process_cascade_td(tdd):
     """T12 父 PRD Deprecated → Tech Design 应同步降级。"""
     rel = rel_of(tdd)
@@ -748,13 +595,12 @@ def process_testcase(tf):
         fs = _fields(line)
         key = _trim(fs[1]) if 1 < len(fs) else ''
         key = key.replace('*', '')
-        if key in ('来源', '来源 Tech Design', '来源 Plan', 'Tech Design', 'Plan'):
+        if key in ('来源', '来源 Tech Design', 'Tech Design'):
             third = fs[2] if 2 < len(fs) else ''
             refs.extend(mm.group(0).replace('`', '')
                         for mm in re.finditer(r'`[^`]+`', third))
     for r in ' '.join(refs).split():
-        if (r.startswith('prd/') or r.startswith('tech_design/')
-                or r.startswith('plan/')):
+        if r.startswith('prd/') or r.startswith('tech_design/'):
             if not _exists(ROOT + '/' + r):
                 err('%s — 元信息上游引用不存在: %s' % (rel, r))
 
@@ -762,15 +608,10 @@ def process_testcase(tf):
 def run_all():
     """全仓模式。"""
     # M6: 全仓没有任何规格产物 → 门禁无从校验, 退出码 1
-    if (HAS_PRD_LAYER == 0 and HAS_TD_LAYER == 0
-            and HAS_PLAN_LAYER == 0 and HAS_TC_LAYER == 0):
+    if HAS_PRD_LAYER == 0 and HAS_TD_LAYER == 0 and HAS_TC_LAYER == 0:
         err('本仓没有任何规格产物,门禁无从校验')
-    for pf in PLAN_FILES:
-        process_plan(pf)
     for tdd in TD_DIRS:
         process_td(tdd)
-    for pf in PLAN_FILES:
-        process_cascade_plan(pf)
     for tdd in TD_DIRS:
         process_cascade_td(tdd)
     for tf in TC_FILES:
@@ -801,12 +642,6 @@ if TARGET:
         tdd_dir = gnu_dirname(t_abs)
         process_td(tdd_dir)
         process_cascade_td(tdd_dir)
-    elif t_rel.startswith('plan/'):
-        for pf in PLAN_FILES:
-            if rel_of(pf) != t_rel:
-                continue
-            process_plan(pf)
-            process_cascade_plan(pf)
     elif t_rel.startswith('test_cases/'):
         for tf in TC_FILES:
             if rel_of(tf) != t_rel:

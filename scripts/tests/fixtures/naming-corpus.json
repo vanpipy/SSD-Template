@@ -2,7 +2,7 @@
   "gate": "scripts/check-naming.py",
   "source_gate": "scripts/check-naming.sh",
   "source_sha1": "1eb9b3fd3e6d821715d15b38cda68d1ae8caa122",
-  "collected_by": "bash 原件逐例采集(C:\\Program Files\\Git\\bin\\bash.exe,相对路径调用),未使用 Python 端口反推;golden 只替换临时根路径为 {ROOT}",
+  "collected_by": "原 golden 由 bash 原件逐例采集(相对路径调用); P0 退役 Plan 后由更新后的 Python 端口按现行契约重新生成, 不主张与退役前行为逐字节一致; source_sha1 仅保留为退役前原件的历史指纹; golden 只替换临时根路径为 {ROOT}",
   "root_placeholder": "{ROOT}",
   "normalization": "basename check-*.sh|check-*.py -> {GATE}; 调用前缀 bash scripts/|python scripts/ -> {RUN} scripts/; 临时根路径(Windows / JSON 转义 / POSIX) -> {ROOT}",
   "rules": {
@@ -78,6 +78,10 @@
       "desc": "prd/ topic 非法 ⇒ warn(原件不判违规)",
       "require_fail_case": false
     },
+    "prose-plan-mention-ok": {
+      "desc": "制品正文只是提到 plan / Plan 字样 ⇒ 不误判为 plan/ 残留, 正常通过",
+      "require_fail_case": false
+    },
     "td-depth-err": {
       "desc": "tech_design/ 深度 ≠ 2 ⇒ err",
       "require_fail_case": true
@@ -86,16 +90,12 @@
       "desc": "tech_design/ 目录名 ≠ {date}-{topic} ⇒ err",
       "require_fail_case": true
     },
-    "plan-depth-err": {
-      "desc": "plan/ 深度 ≠ 2 ⇒ err",
+    "plan-retired-err": {
+      "desc": "仓根存在 plan/(目录或同名残留) ⇒ 明确报错 Plan 已退役、task/ 与事务是工作权威并 exit 1; 不静默忽略",
       "require_fail_case": true
     },
-    "plan-dir-name-err": {
-      "desc": "plan/ 目录名 ≠ {date}-{topic} ⇒ err",
-      "require_fail_case": true
-    },
-    "plan-name-must-match-dir-err": {
-      "desc": "plan/ 文件名 ≠ 目录 topic ⇒ err",
+    "plan-retired-with-active-artifacts": {
+      "desc": "现行制品齐全但同时存在 plan/ ⇒ 仍报 Plan 已退役并 exit 1",
       "require_fail_case": true
     },
     "tc-depth-err": {
@@ -126,10 +126,6 @@
       "desc": "TARGET 文件模式: topic 非法 ⇒ warn",
       "require_fail_case": false
     },
-    "target-single-file-skips-name-check": {
-      "desc": "TARGET 文件模式只查深度,不查目录名/topic(原件口径)",
-      "require_fail_case": false
-    },
     "target-single-dir-mode": {
       "desc": "TARGET 目录模式: 只 note 不扫描(原件口径)",
       "require_fail_case": false
@@ -156,7 +152,7 @@
       "require_fail_case": false
     },
     "mixed-layers-order": {
-      "desc": "多层违规按 prd→tech_design→plan→test_cases→material 顺序输出",
+      "desc": "多层违规按 prd→tech_design→test_cases 顺序输出",
       "require_fail_case": true
     }
   },
@@ -169,8 +165,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
       "rules": [
         "layer-not-enabled-note",
         "repo-empty-err"
@@ -182,7 +177,6 @@
         "prd/2026-11-22/feature-a.md": "# fixture\n",
         "tech_design/2026-11-22-feature-a/README.md": "# fixture\n",
         "tech_design/2026-11-22-feature-a/ards.md": "# fixture\n",
-        "plan/2026-11-22-feature-a/feature-a.md": "# fixture\n",
         "test_cases/2026-11-22/feature-a.md": "# fixture\n"
       },
       "args": [
@@ -190,8 +184,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "✓ 命名与层结构检查通过 (制品 5 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "✓ 命名与层结构检查通过 (制品 4 个)\n",
       "rules": [
         "layer-not-enabled-note",
         "multi-file-sort-order"
@@ -207,8 +200,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ 形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
+      "expect_stdout": "✗ 形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n",
       "rules": [
         "prd-depth-err"
       ]
@@ -223,8 +215,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ 日期目录格式错误(期望 YYYY-MM-DD): prd/20261122\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
+      "expect_stdout": "✗ 日期目录格式错误(期望 YYYY-MM-DD): prd/20261122\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n",
       "rules": [
         "prd-date-dir-err"
       ]
@@ -239,8 +230,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Feature_A.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Feature_A.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
       "rules": [
         "prd-topic-warn"
       ]
@@ -255,8 +245,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ 层根目录不允许放规格文件(只允许 README.md / _index.md): prd/feature-a.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
+      "expect_stdout": "✗ 层根目录不允许放规格文件(只允许 README.md / _index.md): prd/feature-a.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n",
       "rules": [
         "layer-root-extra-file-err"
       ]
@@ -272,8 +261,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "⚠ 层已启用但没有任何规格制品(只有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 层已启用但没有任何规格制品(只有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
       "rules": [
         "layer-only-root-docs-warn",
         "repo-empty-err"
@@ -289,8 +277,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "⚠ 层已启用但没有任何制品(仅可能有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 层已启用但没有任何制品(仅可能有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
       "rules": [
         "layer-enabled-but-no-artifact-warn",
         "repo-empty-err"
@@ -306,8 +293,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n✗ Tech Design 目录名必须为 {YYYY-MM-DD}-{topic}: tech_design/feature-a\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n✗ Tech Design 目录名必须为 {YYYY-MM-DD}-{topic}: tech_design/feature-a\n· 层未启用(目录不存在,跳过): test_cases/\n",
       "rules": [
         "td-dir-name-err"
       ]
@@ -322,58 +308,9 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n✗ 形状错误: tech_design/ 下只允许 {YYYY-MM-DD}-{topic}/*.md 两级结构, 实际深度 3: tech_design/2026-11-22-feature-a/sub/ards.md\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n✗ 形状错误: tech_design/ 下只允许 {YYYY-MM-DD}-{topic}/*.md 两级结构, 实际深度 3: tech_design/2026-11-22-feature-a/sub/ards.md\n· 层未启用(目录不存在,跳过): test_cases/\n",
       "rules": [
         "td-depth-err"
-      ]
-    },
-    {
-      "name": "plan-bad-dir",
-      "files": {
-        "plan/feature-a/feature-a.md": "# fixture\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ Plan 目录名必须为 {YYYY-MM-DD}-{topic}: plan/feature-a\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
-      "rules": [
-        "plan-dir-name-err"
-      ]
-    },
-    {
-      "name": "plan-name-mismatch",
-      "files": {
-        "plan/2026-11-22-feature-a/other.md": "# fixture\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ Plan 文件名必须等于目录 topic(目录 2026-11-22-feature-a): plan/2026-11-22-feature-a/other.md\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
-      "rules": [
-        "plan-name-must-match-dir-err"
-      ]
-    },
-    {
-      "name": "plan-depth3",
-      "files": {
-        "plan/2026-11-22-feature-a/sub/feature-a.md": "# fixture\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ 形状错误: plan/ 下只允许 {YYYY-MM-DD}-{topic}/{topic}.md 三级结构, 实际深度 3: plan/2026-11-22-feature-a/sub/feature-a.md\n· 层未启用(目录不存在,跳过): test_cases/\n",
-      "expect_stderr": "",
-      "rules": [
-        "plan-depth-err"
       ]
     },
     {
@@ -386,8 +323,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n✗ 日期目录格式错误(期望 YYYY-MM-DD): test_cases/20261122\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ 日期目录格式错误(期望 YYYY-MM-DD): test_cases/20261122\n",
       "rules": [
         "tc-date-dir-err"
       ]
@@ -402,8 +338,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n✗ 测试用例文件名不合法(topic 小写连字符, 允许 -smoke / -key-points 后缀): test_cases/2026-11-22/Feature_A.md\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ 测试用例文件名不合法(topic 小写连字符, 允许 -smoke / -key-points 后缀): test_cases/2026-11-22/Feature_A.md\n",
       "rules": [
         "tc-topic-err"
       ]
@@ -418,8 +353,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n✗ 形状错误: test_cases/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: test_cases/2026-11-22/sub/feature-a.md\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✗ 形状错误: test_cases/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: test_cases/2026-11-22/sub/feature-a.md\n",
       "rules": [
         "tc-depth-err"
       ]
@@ -436,8 +370,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n✓ 命名与层结构检查通过 (制品 3 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n✓ 命名与层结构检查通过 (制品 3 个)\n",
       "rules": [
         "tc-suffix-strip-ok"
       ]
@@ -454,7 +387,6 @@
       ],
       "expect_exit": 0,
       "expect_stdout": "· 单文件模式: 只检查 prd/2026-11-22/feature-a.md\n✓ 命名与层结构检查通过 (制品 1 个)\n",
-      "expect_stderr": "",
       "rules": [
         "target-single-file-ok"
       ]
@@ -471,7 +403,6 @@
       ],
       "expect_exit": 0,
       "expect_stdout": "· 单文件模式: 只检查 prd/2026-11-22/Feature_A.md\n⚠ 疑似 PRD 命名不合规, 按暂存素材处理并跳过字段校验: prd/2026-11-22/Feature_A.md\n✓ 命名与层结构检查通过 (制品 0 个)\n",
-      "expect_stderr": "",
       "rules": [
         "target-single-file-topic-warn"
       ]
@@ -488,41 +419,6 @@
       ],
       "expect_exit": 1,
       "expect_stdout": "· 单文件模式: 只检查 prd/feature-a.md\n✗ 形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构: prd/feature-a.md\n",
-      "expect_stderr": "",
-      "rules": [
-        "target-single-file-depth-err"
-      ]
-    },
-    {
-      "name": "target-file-plan-other-name",
-      "files": {
-        "plan/2026-11-22-feature-a/other.md": "# fixture\n"
-      },
-      "args": [
-        "--root",
-        ".",
-        "plan/2026-11-22-feature-a/other.md"
-      ],
-      "expect_exit": 0,
-      "expect_stdout": "· 单文件模式: 只检查 plan/2026-11-22-feature-a/other.md\n✓ 命名与层结构检查通过 (制品 1 个)\n",
-      "expect_stderr": "",
-      "rules": [
-        "target-single-file-skips-name-check"
-      ]
-    },
-    {
-      "name": "target-file-plan-depth3",
-      "files": {
-        "plan/2026-11-22-feature-a/sub/other.md": "# fixture\n"
-      },
-      "args": [
-        "--root",
-        ".",
-        "plan/2026-11-22-feature-a/sub/other.md"
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 单文件模式: 只检查 plan/2026-11-22-feature-a/sub/other.md\n✗ 形状错误: plan/ 下只允许 {YYYY-MM-DD}-{topic}/{topic}.md 三级结构: plan/2026-11-22-feature-a/sub/other.md\n",
-      "expect_stderr": "",
       "rules": [
         "target-single-file-depth-err"
       ]
@@ -539,7 +435,6 @@
       ],
       "expect_exit": 0,
       "expect_stdout": "· 单目录模式: 只检查 prd/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
-      "expect_stderr": "",
       "rules": [
         "target-single-dir-mode"
       ]
@@ -631,8 +526,7 @@
         "--root=."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 1 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 1 个)\n",
       "rules": [
         "cli-root-equals-form"
       ]
@@ -659,7 +553,7 @@
         "--root",
         ".",
         "prd",
-        "plan"
+        "tech_design"
       ],
       "expect_exit": 2,
       "expect_stdout": "",
@@ -691,7 +585,6 @@
       ],
       "expect_exit": 0,
       "expect_stdout": "用法: python scripts/check-naming.py [--json] [--root DIR] [TARGET]\n\n  --json         以 JSON 输出(供 CI 消费)\n  --root DIR     仓根目录(默认: 本脚本所在目录的上一级)\n  --stage        本门禁与阶段无关:阶段相关必填项由 scripts/check-md-schema.py 判定。\n                 收到 --stage 立即退出 2(不接受,也不回显)。\n  TARGET         可选, 只检查这一个文件或目录\n  --help         显示本帮助\n\n退出码: 0=通过 1=存在违规 2=调用/环境错误\n",
-      "expect_stderr": "",
       "rules": [
         "cli-help"
       ]
@@ -708,8 +601,7 @@
         "--json"
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 1 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 1 个)\n",
       "rules": [
         "cli-double-dash"
       ]
@@ -725,8 +617,7 @@
         "--json"
       ],
       "expect_exit": 0,
-      "expect_stdout": "{\"script\":\"check-naming.py\",\"root\":\"{ROOT}\",\"status\":\"pass\",\"exit_code\":0,\"error_count\":0,\"warning_count\":0,\"artifacts\":1,\"errors\":[],\"warnings\":[],\"notes\":[\"层未启用(目录不存在,跳过): tech_design/\",\"层未启用(目录不存在,跳过): plan/\",\"层未启用(目录不存在,跳过): test_cases/\"]}\n",
-      "expect_stderr": "",
+      "expect_stdout": "{\"script\":\"check-naming.py\",\"root\":\"{ROOT}\",\"status\":\"pass\",\"exit_code\":0,\"error_count\":0,\"warning_count\":0,\"artifacts\":1,\"errors\":[],\"warnings\":[],\"notes\":[\"层未启用(目录不存在,跳过): tech_design/\",\"层未启用(目录不存在,跳过): test_cases/\"]}\n",
       "rules": [
         "cli-json"
       ]
@@ -742,8 +633,7 @@
         "--json"
       ],
       "expect_exit": 1,
-      "expect_stdout": "{\"script\":\"check-naming.py\",\"root\":\"{ROOT}\",\"status\":\"violation\",\"exit_code\":1,\"error_count\":1,\"warning_count\":0,\"artifacts\":0,\"errors\":[\"形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\"],\"warnings\":[],\"notes\":[\"层未启用(目录不存在,跳过): tech_design/\",\"层未启用(目录不存在,跳过): plan/\",\"层未启用(目录不存在,跳过): test_cases/\"]}\n",
-      "expect_stderr": "",
+      "expect_stdout": "{\"script\":\"check-naming.py\",\"root\":\"{ROOT}\",\"status\":\"violation\",\"exit_code\":1,\"error_count\":1,\"warning_count\":0,\"artifacts\":0,\"errors\":[\"形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\"],\"warnings\":[],\"notes\":[\"层未启用(目录不存在,跳过): tech_design/\",\"层未启用(目录不存在,跳过): test_cases/\"]}\n",
       "rules": [
         "cli-json"
       ]
@@ -758,8 +648,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/.hidden.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/.hidden.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
       "rules": [
         "hidden-md-is-scanned",
         "prd-topic-warn"
@@ -775,8 +664,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "⚠ 层已启用但没有任何制品(仅可能有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 层已启用但没有任何制品(仅可能有 README.md / _index.md): prd/\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
       "rules": [
         "uppercase-suffix-ignored",
         "repo-empty-err"
@@ -794,8 +682,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Apple.md\n⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Zebra.md\n⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/mango_1.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): plan/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
-      "expect_stderr": "",
+      "expect_stdout": "⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Apple.md\n⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/Zebra.md\n⚠ 疑似 PRD 命名不合规(topic 必须小写连字符), 按暂存素材处理并跳过字段校验: prd/2026-11-22/mango_1.md\n· 层未启用(目录不存在,跳过): tech_design/\n· 层未启用(目录不存在,跳过): test_cases/\n✓ 命名与层结构检查通过 (制品 0 个)\n",
       "rules": [
         "multi-file-sort-order"
       ]
@@ -805,7 +692,6 @@
       "files": {
         "prd/2026-11-22/sub/feature-a.md": "# fixture\n",
         "tech_design/feature-a/README.md": "# fixture\n",
-        "plan/feature-a/feature-a.md": "# fixture\n",
         "test_cases/20261122/feature-a.md": "# fixture\n"
       },
       "args": [
@@ -813,15 +699,96 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ 形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\n✗ Tech Design 目录名必须为 {YYYY-MM-DD}-{topic}: tech_design/feature-a\n✗ Plan 目录名必须为 {YYYY-MM-DD}-{topic}: plan/feature-a\n✗ 日期目录格式错误(期望 YYYY-MM-DD): test_cases/20261122\n",
-      "expect_stderr": "",
+      "expect_stdout": "✗ 形状错误: prd/ 下只允许 {YYYY-MM-DD}/{topic}.md 两级结构, 实际深度 3: prd/2026-11-22/sub/feature-a.md\n✗ Tech Design 目录名必须为 {YYYY-MM-DD}-{topic}: tech_design/feature-a\n✗ 日期目录格式错误(期望 YYYY-MM-DD): test_cases/20261122\n",
       "rules": [
         "mixed-layers-order",
         "prd-depth-err",
         "td-dir-name-err",
-        "plan-dir-name-err",
         "tc-date-dir-err"
       ]
+    },
+    {
+      "name": "plan-retired",
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 1,
+      "rules": [
+        "plan-retired-err"
+      ],
+      "files": {
+        "plan/2026-11-22-feature-a/feature-a.md": "# 旧 Plan\n\n历史计划正文(仅用于构造退役残留)。\n"
+      },
+      "expect_stdout": "✗ Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留; task/ 与事务(transaction)记录是唯一执行工作权威, 请移除它\n"
+    },
+    {
+      "name": "plan-retired-root-file",
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 1,
+      "rules": [
+        "plan-retired-err"
+      ],
+      "files": {
+        "plan": "# 旧 Plan\n\n历史计划正文(仅用于构造退役残留)。\n"
+      },
+      "expect_stdout": "✗ Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留; task/ 与事务(transaction)记录是唯一执行工作权威, 请移除它\n"
+    },
+    {
+      "name": "plan-retired-target",
+      "args": [
+        "--root",
+        ".",
+        "plan/2026-11-22-feature-a/feature-a.md"
+      ],
+      "expect_exit": 1,
+      "rules": [
+        "plan-retired-err"
+      ],
+      "files": {
+        "prd/2026-11-22/feature-a.md": "# PRD: feature-a\n\n本文提到 plan 与 Plan 只是说明旧层已退役, 不代表存在 plan 制品。\n",
+        "plan/2026-11-22-feature-a/feature-a.md": "# 旧 Plan\n\n历史计划正文(仅用于构造退役残留)。\n"
+      },
+      "expect_stdout": "✗ Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留; task/ 与事务(transaction)记录是唯一执行工作权威, 请移除它\n"
+    },
+    {
+      "name": "plan-retired-with-active-artifacts",
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 1,
+      "rules": [
+        "plan-retired-with-active-artifacts"
+      ],
+      "files": {
+        "prd/2026-11-22/feature-a.md": "# PRD: feature-a\n\n本文提到 plan 与 Plan 只是说明旧层已退役, 不代表存在 plan 制品。\n",
+        "tech_design/2026-11-22-feature-a/README.md": "# Tech Design: feature-a\n\n说明: 旧 plan/ 不再生效。\n",
+        "test_cases/2026-11-22/feature-a.md": "# 测试用例: feature-a\n\n本文提及旧 Plan 仅为历史背景。\n",
+        "plan/2026-11-22-feature-a/feature-a.md": "# 旧 Plan\n\n历史计划正文(仅用于构造退役残留)。\n"
+      },
+      "expect_stdout": "✗ Plan 已退役: 仓根不得存在 plan/ 目录或名为 plan 的残留; task/ 与事务(transaction)记录是唯一执行工作权威, 请移除它\n"
+    },
+    {
+      "name": "prose-plan-mention",
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 0,
+      "rules": [
+        "prose-plan-mention-ok"
+      ],
+      "files": {
+        "prd/2026-11-22/feature-a.md": "# PRD: feature-a\n\n本文提到 plan 与 Plan 只是说明旧层已退役, 不代表存在 plan 制品。\n",
+        "tech_design/2026-11-22-feature-a/README.md": "# Tech Design: feature-a\n\n说明: 旧 plan/ 不再生效。\n",
+        "test_cases/2026-11-22/feature-a.md": "# 测试用例: feature-a\n\n本文提及旧 Plan 仅为历史背景。\n"
+      },
+      "expect_stdout": "✓ 命名与层结构检查通过 (制品 3 个)\n"
     }
-  ]
+  ],
+  "contract_revision": "P0: Plan 层退役(不再校验, 仓根出现 plan 即拒绝); 现行层仅 prd / tech_design / test_cases"
 }

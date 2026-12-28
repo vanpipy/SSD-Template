@@ -2,6 +2,9 @@
   "gate": "scripts/check-md-schema.py",
   "source_gate": "scripts/check-md-schema.sh",
   "source_sha1": "78c778fc27b371d93c8d22bb8ef48228a7ec5bb0",
+  "historical_golden": "P0 之前由 scripts/check-md-schema.sh 采集; P0 起输出契约改变(Plan 退役)",
+  "collected_by": "P0 现行契约: 运行 scripts/check-md-schema.py 端口重新生成; 不从退役前 bash 原件反推",
+  "contract_revision": "P0: Plan 层退役(不发现/不校验/不调度 plan/ 制品)",
   "cases": [
     {
       "name": "prd-ready-valid",
@@ -13,7 +16,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -26,7 +29,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -39,7 +42,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -52,7 +55,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -65,7 +68,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -78,7 +81,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -91,7 +94,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -104,7 +107,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -117,7 +120,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少状态行(应写 `> **状态**: Draft|Ready|Implemented|Deprecated`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少状态行(应写 `> **状态**: Draft|Ready|Implemented|Deprecated`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -130,7 +133,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态值非法(仍是模板枚举, 未填写): Draft | Ready | Implemented | Deprecated\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态值非法(仍是模板枚举, 未填写): Draft | Ready | Implemented | Deprecated\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -143,7 +146,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态值非法: 'Banana' (应为 Draft / Ready / Implemented / Deprecated)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态值非法: 'Banana' (应为 Draft / Ready / Implemented / Deprecated)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -156,7 +159,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态主体**: agent:<id>`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态主体**: agent:<id>`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -169,7 +172,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态时间**: <ISO-8601 带时区>`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态时间**: <ISO-8601 带时区>`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -182,7 +185,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态依据**: criteria:<id>[,external:<ref>]`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态依据**: criteria:<id>[,external:<ref>]`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -195,7 +198,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -208,7 +211,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态时间不是带时区的 ISO-8601: '2026-11-22 23:30:00'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态时间不是带时区的 ISO-8601: '2026-11-22 23:30:00'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -221,7 +224,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: '我觉得可以' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: '我觉得可以' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -234,7 +237,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: '我可以' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: '我可以' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -247,7 +250,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: 'decision:control/decisions/d1.md#D1' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态依据项非法: 'decision:control/decisions/d1.md#D1' (应为 criteria:<id>[,<id>…] / external:<ref>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -260,7 +263,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Deprecated, 状态依据不允许 criteria: ('criteria:PRD-READY-01'), 只能用 external:<ref>\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Deprecated, 状态依据不允许 criteria: ('criteria:PRD-READY-01'), 只能用 external:<ref>\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -273,7 +276,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审人(应写 `> **评审人**: {github-handle}`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审人(应写 `> **评审人**: {github-handle}`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -286,7 +289,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审人仍是占位符: '{handle}'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审人仍是占位符: '{handle}'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -299,7 +302,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审日期不是 YYYY-MM-DD: '22/11/2026'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审日期不是 YYYY-MM-DD: '22/11/2026'\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -312,7 +315,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审结论(应写 通过 / 有条件通过 / 需返工)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审结论(应写 通过 / 有条件通过 / 需返工)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -325,7 +328,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审结论取值非法: '大概可以' (应为 通过 / 有条件通过 / 需返工)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审结论取值非法: '大概可以' (应为 通过 / 有条件通过 / 需返工)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -338,7 +341,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审方式(应写 `> **评审方式**: 自动判据 | 人工介入 | 外部事实`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审方式(应写 `> **评审方式**: 自动判据 | 人工介入 | 外部事实`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -351,7 +354,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审方式取值非法: '随便' (应为 自动判据 / 人工介入 / 外部事实)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审方式取值非法: '随便' (应为 自动判据 / 人工介入 / 外部事实)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -364,7 +367,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审人为 agent 署名 ('agent:sddctl') 时评审方式不得为「人工介入」\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 评审人为 agent 署名 ('agent:sddctl') 时评审方式不得为「人工介入」\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -377,7 +380,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少必填段 `## 复审 (Review)`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少必填段 `## 复审 (Review)`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -390,7 +393,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少必填段 `## 场景`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 缺少必填段 `## 场景`\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -403,7 +406,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `## 目标` 段没有验证标准(`- [ ]` 勾选项)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `## 目标` 段没有验证标准(`- [ ]` 勾选项)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -416,7 +419,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `## 场景` 段没有 Given/When/Then(`**Given**`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `## 场景` 段没有 Given/When/Then(`**Given**`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -429,7 +432,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 仍含模板占位符:\n    14:- [ ] AC-1 {TOPIC}\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 仍含模板占位符:\n    14:- [ ] AC-1 {TOPIC}\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -442,7 +445,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `已知问题` 行的判据 id 非法: '我觉得不对' (应为形如 PRD-XXX-01 的大写字母/数字/连字符 id, 后接说明)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — `已知问题` 行的判据 id 非法: '我觉得不对' (应为形如 PRD-XXX-01 的大写字母/数字/连字符 id, 后接说明)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -458,7 +461,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -477,7 +480,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -495,7 +498,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n⚠ tech_design/2026-11-22-demo-feature — 缺少 interactions.md 且 README.md 未声明跳过(条件必填)\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n⚠ tech_design/2026-11-22-demo-feature — 缺少 interactions.md 且 README.md 未声明跳过(条件必填)\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -508,7 +511,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — 无法判定代际(既无 v4 的 ards.md/apis.md, 也无 v3 的 decisions.md 等)\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — 无法判定代际(既无 v4 的 ards.md/apis.md, 也无 v3 的 decisions.md 等)\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -523,7 +526,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — 缺少必填子文件: README.md\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — 缺少必填子文件: README.md\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -538,7 +541,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — v4 缺少必填子文件: data-model.md\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature — v4 缺少必填子文件: data-model.md\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -554,7 +557,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/README.md — 缺少 `## 场景映射` 段\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/README.md — 缺少 `## 场景映射` 段\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -570,7 +573,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/ards.md — 缺少 `## 门禁清单 (Completion Gate)` 段\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/ards.md — 缺少 `## 门禁清单 (Completion Gate)` 段\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -586,7 +589,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/ards.md — 缺少 `## 变更记录 (Change Log)` 段\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/ards.md — 缺少 `## 变更记录 (Change Log)` 段\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -602,7 +605,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/data-model.md — 既无 ER 图(erDiagram)也无「无数据模型变更」声明\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n✗ tech_design/2026-11-22-demo-feature/data-model.md — 既无 ER 图(erDiagram)也无「无数据模型变更」声明\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -618,85 +621,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-valid",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更清单\n\n### Change #1: 仓A/src/orders.ts\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 跨文件引用对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### V-1: 幂等写入验证\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-missing-change-list",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更\n\n### Change #1: 仓A/src/orders.ts\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 跨文件引用对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### V-1: 幂等写入验证\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ plan/2026-11-22-demo-feature/demo-feature.md — 缺少必填段 `## 变更清单 (Changes)`\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-missing-reconciliation",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更清单\n\n### Change #1: 仓A/src/orders.ts\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### V-1: 幂等写入验证\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ plan/2026-11-22-demo-feature/demo-feature.md — 缺少必填段 `## 跨文件引用对账`\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-change-numbering-not-from-one",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更清单\n\n### Change #2: 仓A/src/orders.ts\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 跨文件引用对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### V-1: 幂等写入验证\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ plan/2026-11-22-demo-feature/demo-feature.md — 变更条目必须从 `### Change #1:` 开始编号\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-v2-single-section",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更清单\n\n#### 变更说明\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 跨文件引用对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### V-1: 幂等写入验证\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ plan/2026-11-22-demo-feature/demo-feature.md — v2 单段 Plan 不再被接受(决策 D4): 缺少 `### Change #1:` / `#### Change #1:`\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
-      "expect_stderr": ""
-    },
-    {
-      "name": "plan-missing-v1",
-      "files": {
-        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PLAN-READY-01\n\n## 变更清单\n\n### Change #1: 仓A/src/orders.ts\n\n- 策略: 按 PRD S-1 实现幂等写入。\n\n## 跨文件引用对账\n\n| 来源 | 目标 | 结论 |\n| --- | --- | --- |\n| PRD S-1 | V-1 | 已覆盖 |\n\n### 验证用例\n\n- **场景**: S-1\n- **Then** 重复提交不产生第二条记录。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n"
-      },
-      "args": [
-        "--root",
-        "."
-      ],
-      "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ plan/2026-11-22-demo-feature/demo-feature.md — 缺少 `### V-1:`(验证用例定义)\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -710,7 +635,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✓ 字段校验通过 (检查 2 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✓ 字段校验通过 (检查 2 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -724,7 +649,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature.md — 元信息缺少必填行 `用例总数`\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature.md — 元信息缺少必填行 `用例总数`\n",
       "expect_stderr": ""
     },
     {
@@ -738,7 +663,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature.md — 元信息 `业务产品` 仍为占位符: {PRODUCT}\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature.md — 元信息 `业务产品` 仍为占位符: {PRODUCT}\n",
       "expect_stderr": ""
     },
     {
@@ -752,7 +677,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature.md — 状态非合法枚举前缀: 'Approved' (应为 Draft/Ready/Implemented/Deprecated)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature.md — 状态非合法枚举前缀: 'Approved' (应为 Draft/Ready/Implemented/Deprecated)\n",
       "expect_stderr": ""
     },
     {
@@ -766,7 +691,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature.md — 缺少 `## 用例总览` 段\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature.md — 缺少 `## 用例总览` 段\n",
       "expect_stderr": ""
     },
     {
@@ -779,7 +704,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature.md — 状态为 Ready 但缺少伴生要点 `demo-feature-key-points.md`\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature.md — 状态为 Ready 但缺少伴生要点 `demo-feature-key-points.md`\n",
       "expect_stderr": ""
     },
     {
@@ -793,7 +718,34 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n✗ test_cases/2026-11-22/demo-feature-key-points.md — 要点文档缺少 `## 核心测试点` 段\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n✗ test_cases/2026-11-22/demo-feature-key-points.md — 要点文档缺少 `## 核心测试点` 段\n",
+      "expect_stderr": ""
+    },
+    {
+      "name": "retired-plan-only-is-not-an-artifact",
+      "files": {
+        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n历史遗留的旧 Plan 正文, 缺少旧门禁要求的变更清单与验证段。\n"
+      },
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 1,
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
+      "expect_stderr": ""
+    },
+    {
+      "name": "retired-plan-ignored-beside-active-prd",
+      "files": {
+        "prd/2026-11-22/demo-feature.md": "# PRD: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PRD-READY-01\n\n## 为什么 (Why)\n\n- 门禁必须能识别违规制品。\n\n## 目标 (Goal)\n\n- [ ] AC-1 门禁能识别缺字段的 Ready 制品\n\n## 场景 (Scenarios)\n\n### 场景 1\n\n**Given** 某个 Ready 制品\n**When** 跑字段门禁\n**Then** 退出码为 1\n\n## 不在范围内 (Out of Scope)\n\n- 不做界面。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n",
+        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n历史遗留的旧 Plan 正文, 缺少旧门禁要求的变更清单与验证段。\n"
+      },
+      "args": [
+        "--root",
+        "."
+      ],
+      "expect_exit": 0,
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -808,7 +760,7 @@
         "ready"
       ],
       "expect_exit": 1,
-      "expect_stdout": "· prd/2026-11-22/demo-feature.md — 按 --stage ready 假定阶段校验(制品自身声明: Draft)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态主体**: agent:<id>`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态时间**: <ISO-8601 带时区>`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态依据**: criteria:<id>[,external:<ref>]`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审日期(应写 `> **评审日期**: YYYY-MM-DD`)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审人(应写 `> **评审人**: {github-handle}`)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审结论(应写 通过 / 有条件通过 / 需返工)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审方式(应写 `> **评审方式**: 自动判据 | 人工介入 | 外部事实`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "· prd/2026-11-22/demo-feature.md — 按 --stage ready 假定阶段校验(制品自身声明: Draft)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态主体**: agent:<id>`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态时间**: <ISO-8601 带时区>`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 状态块缺少 `> **状态依据**: criteria:<id>[,external:<ref>]`\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审日期(应写 `> **评审日期**: YYYY-MM-DD`)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审人(应写 `> **评审人**: {github-handle}`)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审结论(应写 通过 / 有条件通过 / 需返工)\n✗ prd/2026-11-22/demo-feature.md — 状态为 Ready, 复审段缺少评审方式(应写 `> **评审方式**: 自动判据 | 人工介入 | 外部事实`)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -823,7 +775,7 @@
         "draft"
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 用 --stage draft 放宽了已处于 Ready 的制品(只允许收紧, 不允许放宽)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 用 --stage draft 放宽了已处于 Ready 的制品(只允许收紧, 不允许放宽)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -838,7 +790,7 @@
         "implemented"
       ],
       "expect_exit": 0,
-      "expect_stdout": "· prd/2026-11-22/demo-feature.md — 按 --stage implemented 假定阶段校验(制品自身声明: Ready)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· prd/2026-11-22/demo-feature.md — 按 --stage implemented 假定阶段校验(制品自身声明: Ready)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -879,7 +831,7 @@
         "--json"
       ],
       "expect_exit": 0,
-      "expect_stdout": "{\"script\":\"{GATE-md}\",\"root\":\"{ROOT}\",\"status\":\"pass\",\"exit_code\":0,\"error_count\":0,\"warning_count\":0,\"checked\":1,\"stage_override\":\"\",\"errors\":[],\"warnings\":[],\"notes\":[\"层未启用或无制品(跳过 Tech Design 校验): tech_design/\",\"层未启用或无制品(跳过 Plan 校验): plan/\",\"层未启用或无制品(跳过 Test Case 校验): test_cases/\"]}\n",
+      "expect_stdout": "{\"script\":\"{GATE-md}\",\"root\":\"{ROOT}\",\"status\":\"pass\",\"exit_code\":0,\"error_count\":0,\"warning_count\":0,\"checked\":1,\"stage_override\":\"\",\"errors\":[],\"warnings\":[],\"notes\":[\"层未启用或无制品(跳过 Tech Design 校验): tech_design/\",\"层未启用或无制品(跳过 Test Case 校验): test_cases/\"]}\n",
       "expect_stderr": ""
     },
     {
@@ -990,7 +942,22 @@
       ],
       "expect_exit": 2,
       "expect_stdout": "",
-      "expect_stderr": "scripts/{GATE-md}: 无法识别的文件类型(只支持 prd/ tech_design/ plan/ test_cases/ 下的制品): other/x.md\n"
+      "expect_stderr": "scripts/{GATE-md}: 无法识别的文件类型(只支持 prd/ tech_design/ test_cases/ 下的制品): other/x.md\n"
+    },
+    {
+      "name": "cli-target-retired-plan-is-unknown-type",
+      "files": {
+        "prd/2026-11-22/demo-feature.md": "# PRD: demo-feature\n\n> **状态**: Ready\n> **状态主体**: agent:sddctl\n> **状态时间**: 2026-11-22T23:30:00+08:00\n> **状态依据**: criteria:PRD-READY-01\n\n## 为什么 (Why)\n\n- 门禁必须能识别违规制品。\n\n## 目标 (Goal)\n\n- [ ] AC-1 门禁能识别缺字段的 Ready 制品\n\n## 场景 (Scenarios)\n\n### 场景 1\n\n**Given** 某个 Ready 制品\n**When** 跑字段门禁\n**Then** 退出码为 1\n\n## 不在范围内 (Out of Scope)\n\n- 不做界面。\n\n## 复审 (Review)\n\n> **评审人**: agent:sddctl\n> **评审日期**: 2026-11-22\n> **评审结论**: 通过\n> **评审方式**: 自动判据\n\n## 变更记录 (Change Log)\n\n- 2026-11-22 初版。\n",
+        "plan/2026-11-22-demo-feature/demo-feature.md": "# Plan: demo-feature\n\n历史遗留的旧 Plan 正文, 缺少旧门禁要求的变更清单与验证段。\n"
+      },
+      "args": [
+        "--root",
+        ".",
+        "plan/2026-11-22-demo-feature/demo-feature.md"
+      ],
+      "expect_exit": 2,
+      "expect_stdout": "",
+      "expect_stderr": "scripts/{GATE-md}: 无法识别的文件类型(只支持 prd/ tech_design/ test_cases/ 下的制品): plan/2026-11-22-demo-feature/demo-feature.md\n"
     },
     {
       "name": "cli-target-tech-design-dir",
@@ -1017,7 +984,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 PRD 校验): prd/\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✗ 本仓没有任何规格产物,门禁无从校验\n",
       "expect_stderr": ""
     },
     {
@@ -1030,7 +997,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -1043,7 +1010,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     },
     {
@@ -1056,7 +1023,7 @@
         "."
       ],
       "expect_exit": 0,
-      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
+      "expect_stdout": "· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n✓ 字段校验通过 (检查 1 个制品)\n",
       "expect_stderr": ""
     },
     {
@@ -1069,7 +1036,7 @@
         "."
       ],
       "expect_exit": 1,
-      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Plan 校验): plan/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
+      "expect_stdout": "✗ prd/2026-11-22/demo-feature.md — 状态主体非法: 'bot:sddctl' (应为 agent:<id> 或 human:<handle>)\n· 层未启用或无制品(跳过 Tech Design 校验): tech_design/\n· 层未启用或无制品(跳过 Test Case 校验): test_cases/\n",
       "expect_stderr": ""
     }
   ]

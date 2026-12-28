@@ -1,16 +1,19 @@
-"""Contract drift gates for task definitions, transactions, Plan and the CLI.
+"""Contract drift gates for task definitions, transactions and the CLI.
 
 The tests compare both sides of each contract instead of freezing a rendered view:
 schema template fields against parser constants, the CLI against the single command
-table in AGENTS.md §3.6, and Plan templates/artifacts against the active criteria.
+table in AGENTS.md §3.6. Plan 已退役, 不再有模板/制品/判据漂移项。
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -69,22 +72,6 @@ def _documented_commands(text: str) -> tuple[set[str], dict[str, set[str]]]:
     return top, nested
 
 
-def _index_table_shape(relative: str) -> tuple[tuple[str, ...], list[tuple[str, ...]]]:
-    lines = _read(relative).splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith("| # |"):
-            header = tuple(cell.strip() for cell in line.strip().strip("|").split("|"))
-            rows: list[tuple[str, ...]] = []
-            for row in lines[index + 1 :]:
-                if not row.startswith("|"):
-                    break
-                cells = tuple(cell.strip() for cell in row.strip().strip("|").split("|"))
-                if not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
-                    rows.append(cells)
-            return header, rows
-    raise AssertionError(f"{relative}: 找不到变更索引表头")
-
-
 class ContractDriftTest(unittest.TestCase):
     def test_task_schema_template_matches_taskboard_meta(self) -> None:
         self.assertEqual(_template_fields("schema/task.md"), taskboard.META_KEYS)
@@ -110,49 +97,6 @@ class ContractDriftTest(unittest.TestCase):
         ]
         self.assertEqual([], copied, "WORKFLOW.md 不得复制 AGENTS.md §3.6 的命令清单")
 
-    def test_plan_template_has_no_task_status_column(self) -> None:
-        criteria = {
-            item["id"]: item
-            for item in json.loads(_read("schema/criteria.json"))["criteria"]
-        }
-        columns = criteria["PLAN-TASK-COLUMNS"]["params"]["regex"]
-        absent = criteria["PLAN-TASK-STATE"]["params"]["regex"]
-        lines = _read("schema/plan.md").splitlines()
-        self.assertTrue(any(re.search(columns, line) for line in lines))
-        self.assertEqual([], [line for line in lines if re.search(absent, line)])
-        header, rows = _index_table_shape("schema/plan.md")
-        self.assertEqual(7, len(header))
-        self.assertNotIn("状态", header)
-        self.assertTrue(rows)
-        self.assertTrue(all(len(row) == len(header) for row in rows))
-
-    def test_plan_checklists_match_criteria_titles(self) -> None:
-        criteria = {
-            item["id"]: item["title"]
-            for item in json.loads(_read("schema/criteria.json"))["criteria"]
-            if item["layer"] == "plan"
-        }
-        listed: dict[str, str] = {}
-        for line in _read("schema/plan-checklist.md").splitlines():
-            match = re.match(r"^\| (PLAN-[A-Z0-9-]+) \| 判据项 \| (.+?) \| 机器 \|$", line)
-            if match:
-                listed[match.group(1)] = match.group(2)
-        self.assertEqual(criteria, listed)
-
-    def test_sample_plan_indexes_follow_template_without_status_column(self) -> None:
-        for path in sorted((REPO_ROOT / "plan").glob("*/**/*.md")):
-            relative = path.relative_to(REPO_ROOT).as_posix()
-            if "变更索引" not in path.read_text(encoding="utf-8"):
-                continue
-            with self.subTest(plan=relative):
-                header, rows = _index_table_shape(relative)
-                self.assertEqual(
-                    ("#", "文件路径", "类型", "遵循决策", "验证", "同提交组", "依赖"),
-                    header,
-                )
-                self.assertTrue(rows)
-                self.assertTrue(all(len(row) == len(header) for row in rows))
-
     def test_active_contracts_do_not_reference_removed_task_engine(self) -> None:
         removed = (
             "scripts/lib/tasks.py",
@@ -168,8 +112,6 @@ class ContractDriftTest(unittest.TestCase):
             "AGENTS.md",
             "WORKFLOW.md",
             "README.md",
-            "schema/plan.md",
-            "schema/plan-checklist.md",
             "schema/task.md",
             "schema/transaction.md",
             "task/README.md",
@@ -180,6 +122,98 @@ class ContractDriftTest(unittest.TestCase):
             for token in removed:
                 with self.subTest(document=document, token=token):
                     self.assertNotIn(token, text)
+
+
+class RetiredPlanDerivedViewTest(unittest.TestCase):
+    """退役 Plan 不再进入派生统计与 deep 学习台账语料。"""
+
+    def _run(self, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        env["NO_COLOR"] = "1"
+        env["PYTHONUTF8"] = "1"
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / script), *args],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+
+    def test_sync_stats_counts_and_renders_only_active_layers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active = {
+                "prd/2026-01-01/alpha.md": "> **状态**: Draft\n",
+                "tech_design/2026-01-01-alpha/README.md": "> **状态**: Ready\n",
+                "test_cases/2026-01-01/alpha.md": "| **状态** | Implemented |\n",
+            }
+            # 退役层故意留一份旧式制品:若统计器仍认 plan/,总数与渲染都会露馅。
+            retired = "plan/2026-01-01-alpha/alpha.md"
+            active[retired] = "> **状态**: Deprecated\n"
+            for rel, text in active.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="\n")
+            readme = root / "README.md"
+            readme.write_text(
+                "# 演示仓\n\n<!-- prd-stats:begin -->\n"
+                "| Layer 4 | Plan | 1 | Deprecated 1 |\n"
+                "<!-- prd-stats:end -->\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            written = self._run("sync-stats.py", "--root", str(root))
+            self.assertEqual(written.returncode, 0, written.stdout + written.stderr)
+            self.assertIn("PRD 1 / TD 1 / Test 1", written.stdout)
+            self.assertNotIn("plan", written.stdout.lower())
+            rendered = readme.read_text(encoding="utf-8")
+            for row in ("| PRD | 1 |", "| Tech Design | 1 |", "| Test Case | 1 |"):
+                self.assertIn(row, rendered)
+            self.assertNotIn("Plan", rendered)
+            self.assertNotIn("Layer 3", rendered)
+
+            checked = self._run(
+                "sync-stats.py", "--json", "--check", "--root", str(root)
+            )
+            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+            payload = json.loads(checked.stdout)
+            self.assertEqual(payload["status"], "pass")
+            self.assertEqual(
+                payload["counts"],
+                {"prd": 1, "tech_design": 1, "test": 1, "matrix_edges": 0},
+            )
+            self.assertNotIn("plan", payload["counts"])
+            without_root = {k: v for k, v in payload.items() if k != "root"}
+            self.assertNotIn("Plan", json.dumps(without_root, ensure_ascii=False))
+
+    def test_deep_scan_ignores_retired_plan_corpus(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active = root / "prd" / "2026-01-01" / "alpha.md"
+            active.parent.mkdir(parents=True)
+            active.write_text("# Alpha\n", encoding="utf-8", newline="\n")
+            retired = root / "plan" / "2026-01-01-alpha" / "alpha.md"
+            retired.parent.mkdir(parents=True)
+            retired.write_text("# 退役计划\n", encoding="utf-8", newline="\n")
+
+            result = self._run(
+                "deep-scan.py",
+                "--root",
+                str(root),
+                "--fingerprint-mode",
+                "worktree",
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("corpus_dirs=prd\n", result.stdout)
+            self.assertNotIn("plan", result.stdout.lower())
+            inventory = (root / "deep" / "INDEX.md").read_text(encoding="utf-8")
+            self.assertIn("prd/2026-01-01/alpha.md", inventory)
+            self.assertNotIn("plan/", inventory)
+            self.assertNotIn("| Plan |", inventory)
 
 
 if __name__ == "__main__":

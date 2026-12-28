@@ -1,21 +1,23 @@
-"""`scripts/check-md-schema.py` 的端口等价性测试: golden + 逐字节等价 + 变异自证。
+"""`scripts/check-md-schema.py` 的现行契约测试: golden + 规则覆盖 + 变异自证。
 
 corpus = `fixtures/md-schema-corpus.json`:
-  * golden **只能由 bash 原件采集** —— `--collect` 模式现场跑原件采集, 不从新实现反推;
-  * `source_sha1` 记录 bash 原件的 SHA-1, 防止 golden 与原件漂移;
+  * P0 起 Plan 层退役: 本门禁不再发现、校验或提示 Plan 制品, 输出契约随之改变;
+  * 退役前的 golden 由 bash 原件采集; P0 后 `--collect` 改为现场运行仓内 Python 端口,
+    按现行契约重新生成 golden, **不再**主张与退役前原件逐字节等价;
+  * `source_sha1` 只保留为退役前 bash 原件的历史指纹; 原件删除后相关的历史差分用例 skip;
   * `expect_stdout` 存的是**归一化**后的 golden(与本文件下方的归一化段
     `canon()` 同规则: 临时根路径 → `{ROOT}`、调用前缀 → `{RUN} scripts/`、
     门禁身份名 → `{GATE-md}`); 归一化之外任何字节不同即失败。
 
-四条断言线:
-  1. bash 原件现场重跑 ⇒ 复现已存 golden(golden 没被手改);
-  2. Python 端口 ⇒ 复现同一 golden(行为等价, stdout + 退出码);
-  3. bash 与 Python 的 **stdout 与 stderr** 归一化后逐字节相同;
-  4. 每条规则的**正例 / 反例**都真的落在语料里(手写期望, 不是抄 golden)。
+断言线:
+  1. Python 端口 ⇒ 复现现行 golden(退出码 + stdout + stderr);
+  2. 每条规则的**正例 / 反例**都真的落在语料里(手写期望, 不是抄 golden);
+  3. 变异判定常量 ⇒ 对应反例的输出必须改变;
+  4. Plan 退役回归: 旧 plan/ 制品不被发现或校验, 直接把 plan 路径当 TARGET 报无法识别类型。
 
 运行:
   python -m unittest discover -s scripts/tests -t scripts/tests -k check_md_schema
-  python scripts/tests/test_check_md_schema_port.py --collect   # 重新采集 golden
+  python scripts/tests/test_check_md_schema_port.py --collect   # 按现行契约重新生成 golden
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ DATE_DIR = "2026-11-22"
 TOPIC = "demo-feature"
 PRD_REL = f"prd/{DATE_DIR}/{TOPIC}.md"
 TD_REL = f"tech_design/{DATE_DIR}-{TOPIC}"
-PLAN_REL = f"plan/{DATE_DIR}-{TOPIC}"
+LEGACY_PLAN_REL = f"plan/{DATE_DIR}-{TOPIC}/{TOPIC}.md"
 TC_REL = f"test_cases/{DATE_DIR}/{TOPIC}.md"
 
 
@@ -249,40 +251,10 @@ TD_V3_QUALITY = """# 质量属性
 - 2026-11-22 初版。
 """
 
-PLAN_DOC = """# Plan: demo-feature
+# 退役前的 Plan 残留(仅用于构造「不再被发现/校验」的反例, 不是受支持制品)。
+RETIRED_PLAN_DOC = """# Plan: demo-feature
 
-> **状态**: Ready
-> **状态主体**: agent:sddctl
-> **状态时间**: 2026-11-22T23:30:00+08:00
-> **状态依据**: criteria:PLAN-READY-01
-
-## 变更清单
-
-### Change #1: 仓A/src/orders.ts
-
-- 策略: 按 PRD S-1 实现幂等写入。
-
-## 跨文件引用对账
-
-| 来源 | 目标 | 结论 |
-| --- | --- | --- |
-| PRD S-1 | V-1 | 已覆盖 |
-
-### V-1: 幂等写入验证
-
-- **场景**: S-1
-- **Then** 重复提交不产生第二条记录。
-
-## 复审 (Review)
-
-> **评审人**: agent:sddctl
-> **评审日期**: 2026-11-22
-> **评审结论**: 通过
-> **评审方式**: 自动判据
-
-## 变更记录 (Change Log)
-
-- 2026-11-22 初版。
+历史遗留的旧 Plan 正文, 缺少旧门禁要求的变更清单与验证段。
 """
 
 TEST_CASE_DOC = """# Test Case: demo-feature
@@ -508,25 +480,6 @@ CASES: list[tuple[str, dict[str, str], list[str], int, str | None]] = [
      _td_v4(**{f"{TD_REL}/data-model.md": TD_DATA_MODEL.replace("```erDiagram", "无数据模型变更\n\n```mermaid")}),
      ["--root", "."], 0, None),
 
-    # --- Plan ---
-    ("plan-valid", {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC}, ["--root", "."], 0, None),
-    ("plan-missing-change-list",
-     {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC.replace("## 变更清单", "## 变更")},
-     ["--root", "."], 1, "缺少必填段"),
-    ("plan-missing-reconciliation",
-     {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC.replace("## 跨文件引用对账", "## 对账")},
-     ["--root", "."], 1, "缺少必填段"),
-    ("plan-change-numbering-not-from-one",
-     {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC.replace("### Change #1:", "### Change #2:")},
-     ["--root", "."], 1, "Change #1"),
-    ("plan-v2-single-section",
-     {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC.replace(
-         "### Change #1: 仓A/src/orders.ts", "#### 变更说明")},
-     ["--root", "."], 1, "Change #1"),
-    ("plan-missing-v1",
-     {f"{PLAN_REL}/{TOPIC}.md": PLAN_DOC.replace("### V-1: 幂等写入验证", "### 验证用例")},
-     ["--root", "."], 1, "V-1"),
-
     # --- Test Case ---
     ("testcase-valid",
      {TC_REL: TEST_CASE_DOC, f"test_cases/{DATE_DIR}/{TOPIC}-key-points.md": KEY_POINTS_DOC},
@@ -554,6 +507,14 @@ CASES: list[tuple[str, dict[str, str], list[str], int, str | None]] = [
       f"test_cases/{DATE_DIR}/{TOPIC}-key-points.md": KEY_POINTS_DOC.replace("## 核心测试点", "## 要点")},
      ["--root", "."], 1, "核心测试点"),
 
+    # --- Plan 退役 (P0) ---
+    # 旧 plan/ 目录不再是制品来源: 只有它时等同空仓; 与有效制品并存时不被计数或校验。
+    # 仓根出现 plan/ 的结构拒绝由 check-naming.py 负责(见 test_check_naming_port.py)。
+    ("retired-plan-only-is-not-an-artifact",
+     {LEGACY_PLAN_REL: RETIRED_PLAN_DOC}, ["--root", "."], 1, "没有任何规格产物"),
+    ("retired-plan-ignored-beside-active-prd",
+     {PRD_REL: READY_PRD, LEGACY_PLAN_REL: RETIRED_PLAN_DOC}, ["--root", "."], 0, "检查 1 个制品"),
+
     # --- 阶段感知(--stage 只允许收紧) ---
     ("stage-ready-tightens-draft",
      {PRD_REL: DRAFT_PRD}, ["--root", ".", "--stage", "ready"], 1, "假定阶段校验"),
@@ -576,6 +537,9 @@ CASES: list[tuple[str, dict[str, str], list[str], int, str | None]] = [
     ("cli-target-layer-root", {PRD_REL: READY_PRD}, ["--root", ".", "prd"], 2, "层根目录不能作为单文件校验目标"),
     ("cli-target-unknown-type",
      {"other/x.md": "# x\n"}, ["--root", ".", "other/x.md"], 2, "无法识别的文件类型"),
+    ("cli-target-retired-plan-is-unknown-type",
+     {PRD_REL: READY_PRD, LEGACY_PLAN_REL: RETIRED_PLAN_DOC}, ["--root", ".", LEGACY_PLAN_REL],
+     2, "无法识别的文件类型"),
     ("cli-target-tech-design-dir", _td_v4(), ["--root", ".", TD_REL], 0, "字段校验通过"),
 
     # --- 空仓 ---
@@ -627,15 +591,17 @@ def _run_python(root: Path, args: list[str]) -> tuple[int, bytes, bytes]:
 
 
 def _collect() -> dict:
-    """现场跑 bash 原件采集 golden(不信任任何手写输出)。"""
-    assert BASH is not None, "采集 golden 需要 bash"
+    """按现行契约现场运行 Python 端口重新生成 golden(P0 起不再采集 bash 原件)。"""
+    historical: dict = {}
+    if CORPUS_PATH.exists():
+        historical = json.loads(CORPUS_PATH.read_text(encoding="utf-8"))
     cases = []
     for name, files, args, _rc, _fragment in CASES:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             root.mkdir(parents=True, exist_ok=True)
             _stage_repo(root, files)
-            rc, out, err = _run_bash(root, args)
+            rc, out, err = _run_python(root, args)
             posix_root = _posix_root(root)
             canonical = canon(out, root, posix_root).decode("utf-8")
             canonical_err = canon(err, root, posix_root).decode("utf-8")
@@ -650,16 +616,20 @@ def _collect() -> dict:
     return {
         "gate": "scripts/check-md-schema.py",
         "source_gate": "scripts/check-md-schema.sh",
-        "source_sha1": hashlib.sha1(BASH_GATE.read_bytes()).hexdigest(),
+        # 历史来源信息: 退役前 golden 由 bash 原件采集; P0 后不再声称与其逐字节等价。
+        "source_sha1": historical.get("source_sha1", ""),
+        "historical_golden": "P0 之前由 scripts/check-md-schema.sh 采集; P0 起输出契约改变(Plan 退役)",
+        "collected_by": "P0 现行契约: 运行 scripts/check-md-schema.py 端口重新生成; 不从退役前 bash 原件反推",
+        "contract_revision": "P0: Plan 层退役(不发现/不校验/不调度 plan/ 制品)",
         "cases": cases,
     }
 
 
 class PortEquivalenceTest(unittest.TestCase):
-    """corpus golden / 行为等价 / 每条规则都能失败。
+    """corpus golden / 规则覆盖 / 变异自证 / Plan 退役回归。
 
-    注意:依赖 bash 原件的三个用例各自带守卫(原件在 R-4 集成阶段会被删除),
-    而依赖 corpus golden 的用例在原件删除后仍必须执行 —— corpus 是唯一行为真源。
+    退役前依赖 bash 原件的逐字节差分用例只保留为历史记录并显式 skip;
+    依赖 corpus golden 的用例在原件删除后仍必须执行 —— corpus 是现行行为真源。
     """
 
     @classmethod
@@ -678,17 +648,18 @@ class PortEquivalenceTest(unittest.TestCase):
 
     @unittest.skipUnless(BASH_GATE.exists(), "bash 原件已删除(R-4 集成阶段): 本用例需要原件指纹")
     def test_source_sha1_matches_current_bash_gate(self) -> None:
-        """golden 记录的原件指纹必须与当前 bash 原件一致(防止原件漂移、golden 没更新)。"""
+        """历史指纹对照: 仅当退役前 bash 原件仍在场时可核对; 现行输出以重新生成的 golden 为准。"""
         self.assertEqual(
             self.corpus.get("source_sha1"),
             hashlib.sha1(BASH_GATE.read_bytes()).hexdigest(),
             "bash 原件已变更, golden 需要重新采集(--collect)",
         )
 
+    @unittest.skip("P0 退役 Plan 改变了输出契约; 退役前 bash 原件不再能复现现行 golden")
     @unittest.skipIf(BASH is None, "找不到可用的 bash(设置 SSDCTL_BASH 或安装 Git Bash)")
     @unittest.skipUnless(BASH_GATE.exists(), "bash 原件已删除(R-4 集成阶段): 本用例需要原件在场")
     def test_bash_original_reproduces_golden(self) -> None:
-        """bash 原件现场重跑 ⇒ 复现已存 golden(golden 没被手改)。"""
+        """历史用例(已退役): 退役前 bash 原件只会复现旧契约 golden。"""
         for case in self.corpus["cases"]:
             with self.subTest(case=case["name"]):
                 with tempfile.TemporaryDirectory() as tmp:
@@ -704,7 +675,7 @@ class PortEquivalenceTest(unittest.TestCase):
                 self.assertEqual(canonical_err, case.get("expect_stderr", ""), "stderr 与 golden 不符")
 
     def test_python_port_matches_golden(self) -> None:
-        """Python 端口 ⇒ 与 golden 相同的退出码与 stdout/stderr(行为等价)。"""
+        """Python 端口 ⇒ 与现行 golden 相同的退出码与 stdout/stderr。"""
         for case in self.corpus["cases"]:
             with self.subTest(case=case["name"]):
                 with tempfile.TemporaryDirectory() as tmp:
@@ -719,10 +690,11 @@ class PortEquivalenceTest(unittest.TestCase):
                 self.assertEqual(canonical, case["expect_stdout"], "stdout 与 golden 不符")
                 self.assertEqual(canonical_err, case.get("expect_stderr", ""), "stderr 与 golden 不符")
 
+    @unittest.skip("P0 退役 Plan 改变了输出契约; 与退役前 bash 原件的逐字节差分不再是验收基准")
     @unittest.skipIf(BASH is None, "找不到可用的 bash(设置 SSDCTL_BASH 或安装 Git Bash)")
     @unittest.skipUnless(BASH_GATE.exists(), "bash 原件已删除(R-4 集成阶段): 本用例需要原件在场")
     def test_python_and_bash_are_byte_identical(self) -> None:
-        """两侧 stdout 与 stderr 归一化后逐字节相同。"""
+        """历史用例(已退役): 退役前两侧逐字节差分; P0 后不再成立。"""
         for case in self.corpus["cases"]:
             with self.subTest(case=case["name"]):
                 with tempfile.TemporaryDirectory() as tmp:

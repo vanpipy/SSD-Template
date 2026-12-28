@@ -434,9 +434,8 @@ def a9_text_hygiene(cwd: Path) -> None:
     # 占位符残留:只查「制品文件」;层概览 README 与 _index 里的 {占位符} 是模板说明,不算残留
     ph = re.compile(r"\{[^}\n]+\}")
     ph_hits = []
-    overview = {"prd/README.md", "tech_design/README.md", "plan/README.md",
-                "test_cases/README.md"}
-    for d in ("prd", "tech_design", "plan", "test_cases"):
+    overview = {"prd/README.md", "tech_design/README.md", "test_cases/README.md"}
+    for d in ("prd", "tech_design", "test_cases"):
         base = cwd / d
         if not base.exists():
             continue
@@ -470,13 +469,11 @@ CONTRACT_FILES = [
     "AGENTS.md",
     "README.md",
     "schema/prd.md",
-    "schema/plan.md",
     "schema/test_case.md",
     "schema/tech_design/README.md",
     ".agents/skills/sync-status/SKILL.md",
     ".agents/skills/to-prd/SKILL.md",
     ".agents/skills/to-tech-design/SKILL.md",
-    ".agents/skills/to-plan/SKILL.md",
 ]
 
 
