@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import re
 import shutil
 import sys
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from _support import SCRIPTS_DIR
 
@@ -166,6 +168,7 @@ class ActiveFixtureAcceptanceTests(unittest.TestCase):
                 ("A-6", self.acc.a6_advance_writes_the_artifact),
                 ("A-6t", self.acc.a6t_advance_td),
                 ("A-6c", self.acc.a6c_advance_tc),
+                ("A-6d", self.acc.a6d_deprecation_cascades_through_tc),
                 ("A-7", self.acc.a7_human_loop),
                 ("A-8", self.acc.a8_dispatch),
                 ("A-11", self.acc.a11_stats),
@@ -175,6 +178,142 @@ class ActiveFixtureAcceptanceTests(unittest.TestCase):
                 with self.subTest(check=check_id):
                     self._run_probe(probe, clone, check_id)
         self.assertFalse(Path(tmp).exists(), "临时仓库副本必须在成功后清理")
+
+
+class TestCaseStateMirrorTests(unittest.TestCase):
+    """TC 的引用块状态与元信息表镜像必须同时可信，任一漂移都要判失败。
+
+    回归背景：运行时旧实现只改引用块，元信息表保留 Draft；A-6c/A-7 只看
+    引用块，因而把未真正 Ready 的 TC 报成通过。字段校验从元信息表读阶段，
+    单看 schema rc=0 同样发现不了这种漂移。
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.acc = _load_acceptance_module()
+
+    @staticmethod
+    def _set_quote(text: str, state: str) -> str:
+        return text.replace("> **状态**: Draft", f"> **状态**: {state}", 1)
+
+    @staticmethod
+    def _set_mirror(text: str, state: str) -> str:
+        return text.replace("| **状态** | Draft |", f"| **状态** | {state} |", 1)
+
+    def test_aligned_ready_tc_has_no_state_defects(self) -> None:
+        text = self._set_mirror(self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready"), "Ready")
+
+        self.assertEqual(self.acc._state_defects(text, "Ready", require_meta=True), [])
+        self.assertFalse(
+            [
+                item
+                for item in self.acc._ready_defects(text, "TC")
+                if any(marker in item for marker in ("引用块状态", "元信息表状态", "不一致"))
+            ],
+            "两处都写 Ready 时不应再报状态缺陷",
+        )
+
+    def test_ready_quote_with_stale_draft_mirror_is_rejected(self) -> None:
+        text = self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready")
+
+        defects = self.acc._state_defects(text, "Ready", require_meta=True)
+
+        self.assertTrue(any("元信息表状态镜像不是 Ready" in item and "Draft" in item for item in defects), defects)
+        self.assertTrue(any("不一致" in item for item in defects), defects)
+        self.assertTrue(any("元信息表状态镜像不是 Ready" in item for item in self.acc._ready_defects(text, "TC")))
+
+    def test_ready_mirror_with_stale_draft_quote_is_rejected(self) -> None:
+        text = self._set_mirror(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready")
+
+        defects = self.acc._state_defects(text, "Ready", require_meta=True)
+
+        self.assertTrue(any("引用块状态不是 Ready" in item and "Draft" in item for item in defects), defects)
+        self.assertTrue(any("不一致" in item for item in defects), defects)
+
+    def test_missing_or_duplicate_mirror_is_rejected(self) -> None:
+        aligned = self._set_mirror(self._set_quote(self.acc.active_fixture_files()[self.acc.TC_REL], "Ready"), "Ready")
+        missing = aligned.replace("| **状态** | Ready |\n", "", 1)
+        duplicate = aligned.replace("| **状态** | Ready |", "| **状态** | Ready |\n| **状态** | Ready |", 1)
+
+        for label, text, needle in (
+            ("missing", missing, "镜像缺失"),
+            ("duplicate", duplicate, "镜像不唯一"),
+        ):
+            with self.subTest(case=label):
+                defects = self.acc._state_defects(text, "Ready", require_meta=True)
+                self.assertTrue(any(needle in item for item in defects), defects)
+
+    def test_prd_td_need_no_metadata_table(self) -> None:
+        self.assertEqual(self.acc._state_defects("> **状态**: Ready\n", "Ready", require_meta=False), [])
+
+    def test_fixture_ships_valid_key_points_companion(self) -> None:
+        files = self.acc.active_fixture_files()
+
+        self.assertIn(self.acc.TC_KEY_POINTS_REL, files)
+        self.assertEqual(self.acc.TC_KEY_POINTS_REL, "test_cases/2099-01-01/acceptance-sample-key-points.md")
+        self.assertIn("## 业务背景", files[self.acc.TC_KEY_POINTS_REL])
+        self.assertIn("## 核心测试点", files[self.acc.TC_KEY_POINTS_REL])
+
+
+class TestCaseMirrorFlowTests(unittest.TestCase):
+    """在真实推进命令之后模拟旧运行时的残留镜像，证明探针不会误报绿。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.acc = _load_acceptance_module()
+
+    @staticmethod
+    def _force_stale_mirror(path: Path) -> None:
+        text = path.read_text(encoding="utf-8")
+        corrupted, count = re.subn(
+            r"^\| \*\*状态\*\* \| (?:Ready|Deprecated|Draft) \|$",
+            "| **状态** | Draft |",
+            text,
+            count=1,
+            flags=re.M,
+        )
+        if count != 1:
+            raise AssertionError("注入回归失败：TC 元信息表中未找到可置旧的单一状态镜像")
+        path.write_text(corrupted, encoding="utf-8", newline="\n")
+
+    def _assert_flow_rejects_stale_mirror(self, probe, check_id: str, expected_state: str) -> None:
+        real_advance = self.acc._advance
+
+        def advance_then_leave_stale_mirror(cwd: Path, target_rel: str, *args: str):
+            rc, out = real_advance(cwd, target_rel, *args)
+            target_state = args[args.index("--to") + 1] if "--to" in args else None
+            writes_tc = target_rel == self.acc.TC_REL and target_state == "Ready"
+            cascades_to_tc = target_rel == self.acc.PRD_REL and target_state == "Deprecated"
+            if rc == 0 and (writes_tc or cascades_to_tc):
+                self._force_stale_mirror(cwd / self.acc.TC_REL)
+            return rc, out
+
+        with tempfile.TemporaryDirectory(prefix="acceptance-rules-") as tmp:
+            root = Path(tmp) / "repo"
+            self.acc.copy_repo(root)
+            for layer in ("prd", "tech_design", "test_cases"):
+                directory = root / layer
+                if directory.exists():
+                    shutil.rmtree(directory)
+            self.acc.RESULTS.clear()
+            with mock.patch.object(self.acc, "_advance", side_effect=advance_then_leave_stale_mirror):
+                with redirect_stdout(io.StringIO()):
+                    probe(root)
+            results = list(self.acc.RESULTS)
+
+        self.assertEqual([item[0] for item in results], [check_id])
+        self.assertFalse(results[0][1], f"{check_id} 不应把残留 Draft 镜像报成通过: {results[0][2]}")
+        self.assertIn(f"元信息表状态镜像不是 {expected_state}", results[0][2])
+        self.assertIn("不一致", results[0][2])
+
+    def test_a6c_ready_rejects_stale_mirror(self) -> None:
+        self._assert_flow_rejects_stale_mirror(self.acc.a6c_advance_tc, "A-6c", "Ready")
+
+    def test_a6d_cascade_rejects_stale_tc_mirror(self) -> None:
+        self._assert_flow_rejects_stale_mirror(self.acc.a6d_deprecation_cascades_through_tc, "A-6d", "Deprecated")
+
+    def test_a7_human_loop_rejects_stale_tc_mirror(self) -> None:
+        self._assert_flow_rejects_stale_mirror(self.acc.a7_human_loop, "A-7", "Ready")
 
 
 class CopyRepoTempFallbackTests(unittest.TestCase):
