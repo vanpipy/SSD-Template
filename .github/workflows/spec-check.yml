@@ -65,10 +65,10 @@ jobs:
             echo "$CHANGED"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          if printf '%s\n' "$CHANGED" | grep -qE '^(prd|tech_design|plan|test_cases|transaction)/'; then
+          if printf '%s\n' "$CHANGED" | grep -qE '^(prd|tech_design|test_cases|transaction)/'; then
             echo "::notice::本次 diff 触及制品目录。"
           else
-            echo "::notice::本次 diff 未触及任何制品目录(prd/ tech_design/ plan/ test_cases/ transaction/) — 门禁仍全量执行(契约 M8: 门禁不得跳过)。"
+            echo "::notice::本次 diff 未触及任何制品目录(prd/ tech_design/ test_cases/ transaction/) — 门禁仍全量执行(契约 M8: 门禁不得跳过)。"
           fi
 
       - name: 规格统计块核对(只读)

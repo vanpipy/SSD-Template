@@ -66,4 +66,4 @@ SSD-Template 是过程与质量权威；DSH（或其它运行时）按任务书�
 - 格式与追溯全绿不等于可 `Ready`；推进只由 `schema/criteria.json` 与 `advance` 决定。失败处理与写盘边界见 [WORKFLOW.md](WORKFLOW.md) §6。
 - 脚本职责、退出码与门禁明细只留一份，见 [scripts/README.md](scripts/README.md)；制品模板见 [schema/](schema/)，执行方法见 [.agents/skills/](.agents/skills/)。
 
-历史代际用 `git log --all -- <path>` 查询，仓内不保留归档目录。
+历史代际用 `git log --all -- <path>` 查询；正常交付不保留归档目录。仓内 `pilot/2026-12-28-csvfacts/` 的原始试点证据及其 `historical-control/` 是 P2 明确登记的例外，仅用于历史取证，不是现行规格层或派工输入。

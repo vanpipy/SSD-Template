@@ -10,7 +10,7 @@
 
 ## 摘要 (Summary)
 
-csvfacts 是一个零运行时依赖的 Python 3.11+ 命令行工具：把文件字节严格按 UTF-8（容许 BOM）解码，用标准库 `csv.reader` 解析逗号分隔逻辑记录，再用不可变报告对象承载列、行、空格与带位置的稳定问题代码。核心分析 `core.py` 不知道终端或颜色，CLI `cli.py` 只负责读取、渲染人类文本或版本化 JSON 并映射退出码。设计把“报告发现”和“文件不可读”分开：前者是成功的诊断（退出 0/1），后者没有报告（退出 2）。实现已在外部仓 feature/csvfacts-cli 通过 22 项本地 stdlib 测试，尚未合并到 main，也无托管 CI 或人工审批。
+csvfacts 是一个零运行时依赖的 Python 3.11+ 命令行工具：把文件字节严格按 UTF-8（容许 BOM）解码，用标准库 `csv.reader` 解析逗号分隔逻辑记录，再用不可变报告对象承载列、行、空格与带位置的稳定问题代码。核心分析 `core.py` 不知道终端或颜色，CLI `cli.py` 只负责读取、渲染人类文本或版本化 JSON 并映射退出码。设计把“报告发现”和“文件不可读”分开：前者是成功的诊断（退出 0/1），后者没有报告（退出 2）。实现已在外部仓 feature/csvfacts-cli 通过 22 项本地 stdlib 测试；据[试点证据报告](../../pilot/2026-12-28-csvfacts/REPORT.md)，试点随后把该分支本地 `--no-ff` 合并到 main（`f3f65b5`），并在合并提交重跑 22 项测试通过。这是本地代理审查的集成，不是托管 PR，也无托管 CI 或独立人工审批。
 
 ## 实现基线 (Implementation Baseline)
 
@@ -23,11 +23,11 @@ csvfacts 是一个零运行时依赖的 Python 3.11+ 命令行工具：把文件
 
 csvfacts 面向没有数据质量平台的小团队：导入前需要可信、可脚本化、不会擅自改值的基本事实检查。仓库由本次试点新建于本地，远程托管不可用；质量由本地标准库测试和精确提交覆盖，不宣称托管 CI 或独立人工审批。
 
-### 现状边界 (2026-12-28)
+### 现状边界 (2026-12-29 合并后更新)
 
 | 仓库 | 标识 | 已实现 | 未实现 | 相关端点 |
 |------|------|--------|--------|----------|
-| csvfacts | B | UTF-8 解码、CSV 解析、诊断、文本/JSON 渲染、stdlib 测试 | 合并到 main 由试点后续完成；宿主 PR/CI 不可用 | 本地命令 `csvfacts check`，无网络端点 |
+| csvfacts | B | UTF-8 解码、CSV 解析、诊断、文本/JSON 渲染、stdlib 测试；本地 `--no-ff` 合并到 main（`f3f65b5`） | 宿主 PR/CI 与独立人工审批不可用 | 本地命令 `csvfacts check`，无网络端点 |
 
 ### 硬约束
 
@@ -119,14 +119,16 @@ csvfacts 面向没有数据质量平台的小团队：导入前需要可信、�
 
 ## 关联验证用例 (Verification Cases)
 
-| V 编号 | 验证点 | 对应 PRD 场景/But | Plan 落点 |
-|--------|--------|-------------------|-----------|
-| V-1 | 合法 UTF-8/BOM CSV 的计数、OK 文本、JSON 与退出 0 | S-1 | Plan `### V-1:` |
-| V-2 | 引号逗号/换行、空值计数、逻辑记录与起始物理行 | S-2 | Plan `### V-2:` |
-| V-3 | 编码与表头异常的稳定代码、退出 1、不泄露数据 | S-3 | Plan `### V-3:` |
-| V-4 | 数据行空行、宽度不符、引号损坏及位置/计数边界 | S-3 | Plan `### V-4:` |
-| V-5 | 缺少/不可读路径退出 2、stdout 空、stderr 契约 | S-4 | Plan `### V-5:` |
-| V-6 | 离线 stdlib 套件、重复确定性、schema 与文档一致性 | S-5 | Plan `### V-6:` |
+| V 编号 | 验证点 | 对应 PRD 场景/But | 历史试点证据指针 |
+|--------|--------|-------------------|------------------|
+| V-1 | 合法 UTF-8/BOM CSV 的计数、OK 文本、JSON 与退出 0 | S-1 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（Green / Merge verification / End-to-end smoke）、[04 合并验证日志](../../pilot/2026-12-28-csvfacts/04-merge-verification.log)、[05 CLI 冒烟记录](../../pilot/2026-12-28-csvfacts/05-cli-smoke.log) |
+| V-2 | 引号逗号/换行、空值计数、逻辑记录与起始物理行 | S-2 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（Green 测试范围）、[02 Green 日志](../../pilot/2026-12-28-csvfacts/02-green-tests.log)、[05 CLI 冒烟记录](../../pilot/2026-12-28-csvfacts/05-cli-smoke.log) |
+| V-3 | 编码与表头异常的稳定代码、退出 1、不泄露数据 | S-3 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（Green 测试范围）、[02 Green 日志](../../pilot/2026-12-28-csvfacts/02-green-tests.log)、[05 CLI 冒烟记录](../../pilot/2026-12-28-csvfacts/05-cli-smoke.log) |
+| V-4 | 数据行空行、宽度不符、引号损坏及位置/计数边界 | S-3 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（Green 测试范围）、[02 Green 日志](../../pilot/2026-12-28-csvfacts/02-green-tests.log) |
+| V-5 | 缺少/不可读路径退出 2、stdout 空、stderr 契约 | S-4 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（Green / End-to-end smoke）、[02 Green 日志](../../pilot/2026-12-28-csvfacts/02-green-tests.log)、[05 CLI 冒烟记录](../../pilot/2026-12-28-csvfacts/05-cli-smoke.log) |
+| V-6 | 离线 stdlib 套件、重复确定性、schema 与文档一致性 | S-5 | [试点报告](../../pilot/2026-12-28-csvfacts/REPORT.md)（实际执行与限制）、[02 Green 日志](../../pilot/2026-12-28-csvfacts/02-green-tests.log)、[03 本地门禁日志](../../pilot/2026-12-28-csvfacts/03-local-gates.log)、[04 合并验证日志](../../pilot/2026-12-28-csvfacts/04-merge-verification.log) |
+
+> **P0 后证据说明（2026-12-29）**：V-1..V-6 的验证点保留为设计期望，右列仅改为指向试点期保留的稳定证据。原始验证发生在 Plan 仍为活动层的试点期，绑定外部仓提交 `310c94c`、`5cb687a`、`f3f65b5` 等（各日志首部记录实际修订）；这不是 P0 后重新执行的结果，也不新增通过结论。Plan 已退役且未创建替代物，原 Plan 段锚点不再可导航；试点报告的局限与未满足控制继续有效。
 
 ## 门禁清单 (Completion Gate)
 
@@ -150,3 +152,4 @@ csvfacts 面向没有数据质量平台的小团队：导入前需要可信、�
 | 日期 | 变更 |
 |------|------|
 | 2026-12-28 | 初始四文件 v4 设计；基于新外部仓实现稿和真实测试契约 |
+| 2026-12-29 | P0 后纠正：摘要与现状边界改为本地合并后的试点记录；验证表改指历史试点证据并说明原 Plan 锚点已退役且无替代物；不改变状态、评审、验证点或外部依据 |

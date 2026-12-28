@@ -298,7 +298,7 @@ ls tech_design/{date}-{topic}/
 
 ### Q2：追溯判据 报"引用 KD-N 但不存在"
 
-**症状**：README.md 的"跨文件引用对账"段引用 KD-3, 但决策文件没有 `## KD-3:`
+**症状**：README.md 或子文件的 `**引用决策**: KD-3` 指向未声明的决策编号
 
 **排查**：
 ```bash
@@ -306,7 +306,7 @@ grep "^## KD-" tech_design/{date}-{topic}/ards.md          # v4
 grep "^## KD-" tech_design/{date}-{topic}/decisions.md      # v3 存量
 ```
 
-**处理**：在对应代的决策文件补 `## KD-3: ...` 段，或从 README 删除 KD-3 引用。
+**处理**：在对应代的决策文件（v4 的 `ards.md` 或 v3 的 `decisions.md`）补 `## KD-3: ...` 段，或改正/删除对未声明编号的引用。
 
 ### Q3：字段判据 报"缺少 interactions.md 且 README 未声明跳过"
 
