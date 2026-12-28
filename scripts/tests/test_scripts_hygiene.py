@@ -318,9 +318,11 @@ class ScriptsHygiene(unittest.TestCase):
 
     def test_python_flag_prints_absolute_executable_for_calling_shell(self):
         """`--python` 必须交出调用它的那个 shell 能直接执行的绝对路径。"""
-        bash = shutil.which("bash")
-        if not bash:
-            self.skipTest("bash is required to exercise the ssdctl.sh wrapper")
+        # Use the same shell selection as every other wrapper test. On Windows,
+        # PATH may put the WSL launcher first; Windows Python cannot start that
+        # launcher (Bash/E_ACCESSDENIED) even though invoking the wrapper from
+        # the selected shell works. SSDCTL_BASH still overrides the choice.
+        bash = _bash()
         result = subprocess.run(
             [bash, "scripts/ssdctl.sh", "--python"],
             cwd=str(REPO_ROOT),
