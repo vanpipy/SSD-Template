@@ -99,7 +99,7 @@ SCOPE_DOC = "doc"
 SCOPE_REPO = "repo"
 SUPPORTED_SCOPES = (SCOPE_DOC, SCOPE_REPO)
 
-LAYERS = ("prd", "td", "plan", "test-case", "repo")
+LAYERS = ("prd", "td", "test-case", "repo")
 ID_RE = re.compile(r"^[A-Z0-9-]+$")
 DATE_VALUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PLACEHOLDER_DEFAULT = r"\{[^}]+\}"
@@ -1295,12 +1295,11 @@ def _evaluate_repo_one(
         # 反方向的要求:to 侧的每个 `to_prefix` 声明必须自带一条
         # `**{via_field}**:` 行(doc scope 的同款要求在跨层路径上)。
         #
-        # 两条口径(看板 task-50):
+        # 两条口径:
         # 1. 这条要求**不依赖**同 topic 的上游制品是否存在 —— 上面的 from 侧循环
-        #    在没有同 topic 的 PRD 时一次都不执行,若 V 侧检查留在循环内,
-        #    这类 Plan 制品对这条判据就是真空通过(实测:探针 Plan 的
-        #    `PLAN-COVERAGE-S passed=true`)。所以 V 侧检查移出该循环。
-        # 2. owners **按单个制品**计算 —— 同一 topic 的另一份 Plan 声明了同名
+        #    在没有同 topic 的上游时一次都不执行,若下游检查留在循环内,
+        #    下游制品对这条判据就是真空通过。所以下游检查移出该循环。
+        # 2. owners **按单个制品**计算 —— 同一 topic 的另一份下游制品声明了同名
         #    `to_prefix` 且带 `**{via_field}**:` 行时,不得掩盖本制品的缺失。
         for candidate in to_docs:
             owners = _repo_field_owners([candidate], to_prefix, via_field)

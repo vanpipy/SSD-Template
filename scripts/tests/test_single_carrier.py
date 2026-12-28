@@ -41,8 +41,6 @@ DATE = "2026-11-22"
 TOPIC = "demo-feature"
 PRD_REL = f"prd/{DATE}/{TOPIC}.md"
 TD_REL = f"tech_design/{DATE}-{TOPIC}/README.md"
-PLAN_REL = f"plan/{DATE}-trio-demo/trio-demo.md"
-TRIO_PRD_REL = f"prd/{DATE}/trio-demo.md"
 
 # 一条**非阻断**判据:样例 PRD 没有「附加说明 (Notes)」段 ⇒ 它失败,但 blocking=false。
 # 用来验证 R-4「非阻断失败必须在复审段点名才放行」。
@@ -226,27 +224,28 @@ class SingleCarrierTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("上游未 Ready", result.stdout + result.stderr)
 
-    def test_trio_atomicity_is_reported(self) -> None:
-        """R-6(b):同 topic 的三件套里有一个 Implemented、另一个不是 ⇒ 退出非零。
+    def test_spec_atomicity_is_reported(self) -> None:
+        """R-6(b):同 topic 的规格双件里 PRD 已 Implemented、Tech Design 不是 ⇒ 退出非零。
 
-        判别点:旧模型的 `scan --check` 不做三件套原子性检查(它只看 state.json)。
+        判别点:旧模型的 `scan --check` 不做规格双件原子性检查(它只看 state.json)。
         """
         repo = make_repo(
             self.base,
             {
-                TRIO_PRD_REL: set_state(
-                    read_fixture("trio-prd.md"),
+                PRD_REL: set_state(
+                    read_fixture("spec-prd.md"),
                     "Implemented",
                     basis="criteria:PRD-SEC-WHY,external:pr-1",
                 ),
-                PLAN_REL: set_state(read_fixture("trio-plan.md"), "Draft"),
+                TD_REL: set_state(read_fixture("spec-td-readme.md"), "Draft"),
             },
         )
 
         result = run_cli(repo, "scan", "--check")
 
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("三件套未同时就绪", result.stdout + result.stderr)
+        self.assertIn("规格未同时进入 Implemented", result.stdout + result.stderr)
+        self.assertIn(TD_REL.rstrip("/README.md"), result.stdout + result.stderr)
 
     def test_consistent_repo_passes_the_check(self) -> None:
         """R-6:自洽的仓 ⇒ `scan --check` 退出 0(护栏:别把正常仓也判红)。
