@@ -57,6 +57,11 @@ BASH = _pick_bash()
 GIT = shutil.which("git") or "git"
 ENV = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
 
+# 部分 Windows 解释器(Venv 实测)会把 tempfile.gettempdir() 解析到当前仓库,
+# 并发运行的验收/单测也可能在根目录留下这些瞬时工作区。复制仓库时一律排除;
+# 它们不是项目文件,不应被带进副本(更不能把副本自身再复制一遍)。
+_TRANSIENT_ROOT_PREFIXES = ("sddfirst-", "acceptance-rules-", "sdd-counterexample-")
+
 RESULTS: list[tuple[str, bool, str]] = []
 
 
@@ -430,11 +435,64 @@ def a4_counterexample(cwd: Path) -> None:
 
 # ---------------------------------------------------------------- 临时副本
 def copy_repo(dst: Path) -> Path:
-    """把被验收入口的仓库复制到调用方给定的临时路径(dst 是副本根)。"""
-    shutil.copytree(
-        ROOT, dst, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc")
-    )
-    return dst
+    """把被验收入口的仓库复制到调用方给定的临时路径(dst 是副本根)。
+
+    dst 可以位于系统临时目录;若解释器把它解析到仓库内部,复制时必须在
+    根目录剪掉瞬时工作区并避开 dst 自身,否则 copytree 会把正在生成的
+    副本再复制进副本,无限递归直到路径过长。
+    """
+    src = ROOT.resolve()
+    dst_path = Path(dst)
+    dst_resolved = dst_path.resolve(strict=False)
+    if dst_resolved == src:
+        raise ValueError(f"copy_repo: 目的路径不能是仓库根自身: {src}")
+    if _is_within(src, dst_resolved):
+        raise ValueError(f"copy_repo: 目的路径不能包含仓库根: {dst_resolved}")
+    nested_dst = _is_within(dst_resolved, src)
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        here = Path(directory).resolve()
+        ignored = {
+            name
+            for name in names
+            if name in {".git", "__pycache__"} or name.endswith(".pyc")
+        }
+        if here == src:
+            ignored.update(
+                name for name in names if name.startswith(_TRANSIENT_ROOT_PREFIXES)
+            )
+        if nested_dst:
+            for name in names:
+                try:
+                    if (here / name).resolve(strict=False) == dst_resolved:
+                        ignored.add(name)
+                except OSError:
+                    # 不把无法解析的链接误当成目的目录;是否复制由 copytree 自己决定。
+                    continue
+        return ignored
+
+    shutil.copytree(src, dst_path, ignore=ignore)
+    if nested_dst:
+        # 任意名称的 dst 可能逐层位于普通目录下;已复制的真实兄弟文件保留,
+        # 仅为通往 dst 而出现的空父目录骨架则移除,让副本不残留临时目录痕迹。
+        rel_parts = dst_resolved.relative_to(src).parts
+        for depth in range(len(rel_parts) - 1, 0, -1):
+            stub = dst_path.joinpath(*rel_parts[:depth])
+            try:
+                if stub.is_dir() and not any(stub.iterdir()):
+                    stub.rmdir()
+            except OSError:
+                break
+    return dst_path
+
+
+def _is_within(path: Path, base: Path) -> bool:
+    """path 是否等于 base 或位于 base 之下(两者都应已 resolve)。"""
+    try:
+        path.relative_to(base)
+    except ValueError:
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- A-5 负用例与原子性
@@ -931,7 +989,10 @@ def a9_text_hygiene(cwd: Path) -> None:
     for p in cwd.rglob("*"):
         if not p.is_file() or p.suffix.lower() not in exts:
             continue
-        if any(part in {".git", "__pycache__", ".swarm"} for part in p.parts):
+        rel_parts = p.relative_to(cwd).parts
+        if rel_parts[0].startswith(_TRANSIENT_ROOT_PREFIXES):
+            continue
+        if any(part in {".git", "__pycache__", ".swarm"} for part in rel_parts):
             continue
         n += 1
         if b"\r" in p.read_bytes():
@@ -1108,6 +1169,8 @@ def a13_wrapper(cwd: Path) -> None:
     exempted: list[str] = []
     for path in cwd.rglob("*.md"):
         rel = path.relative_to(cwd)
+        if rel.parts[0].startswith(_TRANSIENT_ROOT_PREFIXES):
+            continue
         if any(part in {".git", ".swarm", "__pycache__", "node_modules"} for part in rel.parts):
             continue
         text = path.read_text(encoding="utf-8", errors="replace")

@@ -22,7 +22,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 
 from _support import SCRIPTS_DIR
@@ -174,6 +174,121 @@ class ActiveFixtureAcceptanceTests(unittest.TestCase):
             for check_id, probe in probes:
                 with self.subTest(check=check_id):
                     self._run_probe(probe, clone, check_id)
+        self.assertFalse(Path(tmp).exists(), "临时仓库副本必须在成功后清理")
+
+
+class CopyRepoTempFallbackTests(unittest.TestCase):
+    """系统临时目录落进仓库根时，复制仓库绝不能把副本复制进自身。
+
+    `.venv-win` 的 tempfile.gettempdir() 在本机解析到当前仓库；旧实现
+    把副本建在 ROOT 子树里，copytree 随即递归成 WinError 206/3。
+    回归用例显式把目的目录放在 ROOT 下，不依赖解释器如何解析 Temp。
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.acc = _load_acceptance_module()
+
+    def _assert_core_files(self, clone: Path) -> None:
+        for rel in (
+            "README.md",
+            "WORKFLOW.md",
+            "AGENTS.md",
+            "schema/prd.md",
+            "scripts/ssdctl.py",
+            "scripts/ssdctl.sh",
+            "scripts/lib/commands.py",
+            "scripts/acceptance/agent-first-acceptance.py",
+            "scripts/tests/test_acceptance_rules.py",
+        ):
+            self.assertTrue((clone / rel).is_file(), f"副本缺少真实项目文件: {rel}")
+        self.assertEqual(
+            list(clone.rglob("agent-first-acceptance.py")),
+            [clone / "scripts" / "acceptance" / "agent-first-acceptance.py"],
+            "副本中出现第二份验收脚本，说明把自身子树复制进去了",
+        )
+        self.assertTrue(any((clone / "prd").rglob("*.md")), "副本缺少真实 PRD 制品")
+
+    @staticmethod
+    def _project_files(base: Path) -> set[str]:
+        ignored = {".git", "__pycache__"}
+        prefixes = ("sddfirst-", "acceptance-rules-", "sdd-counterexample-")
+        found = set()
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(base)
+            if any(part in ignored for part in rel.parts) or path.suffix == ".pyc":
+                continue
+            if rel.parts[0].startswith(prefixes):
+                continue
+            found.add(rel.as_posix())
+        return found
+
+    def test_repository_root_and_its_ancestor_are_rejected(self) -> None:
+        root = self.acc.ROOT.resolve()
+        with self.assertRaisesRegex(ValueError, "仓库根自身"):
+            self.acc.copy_repo(root)
+        with self.assertRaisesRegex(ValueError, "不能包含仓库根"):
+            self.acc.copy_repo(root.parent)
+
+    def test_destination_under_root_ignores_transient_scratch_dirs(self) -> None:
+        root = self.acc.ROOT.resolve()
+        expected = self._project_files(root)
+        scratch_paths: list[Path] = []
+        with ExitStack() as stack:
+            dst_parent = Path(
+                stack.enter_context(
+                    tempfile.TemporaryDirectory(prefix="acceptance-rules-", dir=root)
+                )
+            )
+            scratch_paths.append(dst_parent)
+            for prefix in (
+                "sddfirst-decoy-",
+                "acceptance-rules-decoy-",
+                "sdd-counterexample-decoy-",
+            ):
+                scratch = Path(
+                    stack.enter_context(
+                        tempfile.TemporaryDirectory(prefix=prefix, dir=root)
+                    )
+                )
+                scratch_paths.append(scratch)
+                (scratch / "transient-marker.txt").write_text("scratch\n", encoding="utf-8")
+
+            clone = self.acc.copy_repo(dst_parent / "repo")
+
+            self.assertEqual(clone.resolve(), (dst_parent / "repo").resolve())
+            self._assert_core_files(clone)
+            self.assertEqual(self._project_files(clone), expected)
+            for scratch in scratch_paths:
+                self.assertFalse(
+                    (clone / scratch.relative_to(root)).exists(),
+                    f"瞬时目录被复制进副本: {scratch.name}",
+                )
+        for scratch in scratch_paths:
+            self.assertFalse(scratch.exists(), f"临时目录未清理: {scratch}")
+
+    def test_unlisted_destination_under_root_is_pruned_without_losing_siblings(self) -> None:
+        root = self.acc.ROOT.resolve()
+        with tempfile.TemporaryDirectory(prefix="local-descendant-", dir=root) as tmp:
+            parent = Path(tmp)
+            # 非约定前缀:验证不是只靠通配名单，而是真的把 dst 子树剪掉。
+            (parent / "sibling.txt").write_text("real sibling\n", encoding="utf-8")
+            clone = self.acc.copy_repo(parent / "repo")
+
+            self._assert_core_files(clone)
+            relative_parent = parent.relative_to(root)
+            self.assertFalse(
+                (clone / relative_parent / "repo").exists(),
+                "目的副本的子树被再次复制进了自己",
+            )
+            self.assertEqual(
+                (clone / relative_parent / "sibling.txt").read_text(encoding="utf-8"),
+                "real sibling\n",
+                "排除目的子树时不应丢掉同目录的真实项目文件",
+            )
+        self.assertFalse(parent.exists(), "临时目录未清理")
 
 
 if __name__ == "__main__":
