@@ -76,7 +76,33 @@
 
 测试入口：`PY="$(bash scripts/ssdctl.sh --python)"; "$PY" -m unittest discover -s scripts/tests -t scripts/tests`。
 
-模块、`_support.py` 与夹具以 `scripts/tests/` 的实际文件为准；`unittest discover` 是本次运行的权威清单，不在本文维护容易失效的数量。测试覆盖基础与索引、门禁、Task 记录/账本、事务，以及驱动脚本所需的 JSON 语料；规范变更时，由对应实现同步修订 golden 与规则标记。新增测试同时在本文件登记其类别与路径。
+`unittest discover` 是本次运行的权威清单，不在本文维护容易失效的数量；夹具在 `scripts/tests/fixtures/` 按组登记。规范变更时，由对应实现同步修订 golden 与规则标记；新增测试同时在本文件登记路径与职责。
+
+| 测试路径 | 覆盖范围 |
+|------|----------|
+| `scripts/tests/_support.py` | 单元测试公共支撑，不单独执行 |
+| `scripts/tests/test_acceptance_rules.py` | 验收规则对旧命令形态残留的判别性 |
+| `scripts/tests/test_check_checklists.py` | 三份现行权威清单与层判据一致性 |
+| `scripts/tests/test_check_md_schema_port.py` | Markdown 结构门禁的现行语料、覆盖与变异 |
+| `scripts/tests/test_check_naming_port.py` | 命名门禁现行层规则、退役 Plan 拒绝与变异 |
+| `scripts/tests/test_check_repo_baseline_port.py` | 实现基线门禁契约、已披露端口差异与制品探测 |
+| `scripts/tests/test_check_traceability_port.py` | PRD 与 Tech Design、Test Case 的追溯契约 |
+| `scripts/tests/test_drift_gates.py` | 任务、事务、CLI 与统计的漂移防线 |
+| `scripts/tests/test_gate_json.py` | `ssdctl gate --json` 输出契约 |
+| `scripts/tests/test_human_signature.py` | 人工直接编辑制品后的同一套状态推进 |
+| `scripts/tests/test_implemented_specs.py` | PRD / Tech Design 同步进入 Implemented 的约束 |
+| `scripts/tests/test_kinds.py` | 判据引擎各 kind 的通过与失败方向 |
+| `scripts/tests/test_md_schema_gate.py` | Markdown 门禁规则的反证用例 |
+| `scripts/tests/test_param_contract.py` | 判据参数契约反证 |
+| `scripts/tests/test_placeholder_scope.py` | 占位符判据的适用作用域 |
+| `scripts/tests/test_repo_scope.py` | 仓库级判据的通用行为 |
+| `scripts/tests/test_scripts_hygiene.py` | 脚本路径、解释器、门禁清单与 `--stage` 卫生 |
+| `scripts/tests/test_scripts_index.py` | 本索引、磁盘脚本与入口文档的一致性 |
+| `scripts/tests/test_single_carrier.py` | 授权、控制面、CLI 与跨制品单一事实来源 |
+| `scripts/tests/test_skills_layout.py` | 仓库 skill 目录的宿主可发现性 |
+| `scripts/tests/test_sync_test_index_port.py` | Test Case 索引同步的契约 |
+| `scripts/tests/test_taskboard.py` | Task 定义、事件回放、授权与任务门禁 |
+| `scripts/tests/test_transactions.py` | Transaction 记录、解析、状态派生、CLI 与门禁 |
 
 ## 8. 新增脚本的规矩
 

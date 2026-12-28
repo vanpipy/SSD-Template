@@ -39,10 +39,17 @@ SSD-Template 是过程与质量权威；DSH（或其它运行时）按任务书�
 ## 规格统计
 
 <!-- prd-stats:begin -->
-> 待生成：P0 已删除内嵌旧样例。合并后由新版 `scripts/sync-stats.py` 从实际制品重新生成；迁移提交不手填或沿用过时计数。
+> 统计时间: 2026-12-29 00:24 · 由 `scripts/sync-stats.py` 自动生成
+
+| 层 | 制品 | 数量 | 状态分布 |
+|------|------|:---:|---------|
+| Layer 1 | PRD | 1 | Implemented 1 |
+| Layer 2 | Tech Design | 1 | Implemented 1 |
+| 可选独立 | Test Case | 0 |  |
+| 全局 | PRD关联矩阵 | 0 条边 | 演进链 0 条 |
 <!-- prd-stats:end -->
 
-> 标记块只由 `scripts/sync-stats.py` 幂等再生成，日常**勿手改**；标记外内容不受影响。本迁移分支中的占位说明等待生成器运行后替换为真实统计，不代表存在任何样例制品。
+> 标记块只由 `scripts/sync-stats.py` 幂等再生成，日常**勿手改**；标记外内容不受影响。
 
 ## PRD 关联矩阵（可选）
 
