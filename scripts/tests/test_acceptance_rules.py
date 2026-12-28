@@ -17,8 +17,12 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import shutil
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from _support import SCRIPTS_DIR
@@ -117,6 +121,59 @@ class LegacyCommandRuleTests(unittest.TestCase):
 
         self.assertEqual(len(offenders), 1)
         self.assertTrue(offenders[0].startswith("3:"), f"应报第 3 行,实得 {offenders[0]!r}")
+
+
+class ActiveFixtureAcceptanceTests(unittest.TestCase):
+    """验收探针必须自包含，不能悄悄退回已被删除的试点样例。
+
+    回归背景：A-5 曾复制已删除的 `prd/2026-11-22/layer-checklist.md`，
+    默认运行在写路径检查开始前就抛 FileNotFoundError，后续检查全部消失。
+    这里在一份**删掉全部业务制品目录**的临时副本上跑真实探针；任何隐式依赖
+    真实 PRD/TD/TC 样例的代码都会让本用例失败，而不会影响工作树的档案。
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.acc = _load_acceptance_module()
+
+    def _run_probe(self, fn, clone: Path, check_id: str) -> None:
+        self.acc.RESULTS.clear()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            fn(clone)
+        results = self.acc.RESULTS
+        self.assertEqual(
+            [item[0] for item in results],
+            [check_id],
+            f"{check_id} 没有留下唯一结果: {output.getvalue()[-1200:]}",
+        )
+        self.assertTrue(results[0][1], f"{check_id} 失败: {results[0][2]}")
+
+    def test_real_write_probes_need_no_pilot_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="acceptance-rules-") as tmp:
+            clone = self.acc.copy_repo(Path(tmp) / "repo")
+            for layer in ("prd", "tech_design", "test_cases"):
+                directory = clone / layer
+                if directory.exists():
+                    shutil.rmtree(directory)
+
+            probes = (
+                ("A-5", self.acc.a5_negative),
+                ("A-5t", self.acc.a5t_negative_td),
+                ("A-5c", self.acc.a5c_negative_tc),
+                ("A-5b", self.acc.a5b_human_actor_guard),
+                ("A-5w", self.acc.a5w_failed_write_is_atomic),
+                ("A-6", self.acc.a6_advance_writes_the_artifact),
+                ("A-6t", self.acc.a6t_advance_td),
+                ("A-6c", self.acc.a6c_advance_tc),
+                ("A-7", self.acc.a7_human_loop),
+                ("A-8", self.acc.a8_dispatch),
+                ("A-11", self.acc.a11_stats),
+                ("A-12", self.acc.a12_artifact_gate_counterexamples),
+            )
+            for check_id, probe in probes:
+                with self.subTest(check=check_id):
+                    self._run_probe(probe, clone, check_id)
 
 
 if __name__ == "__main__":
