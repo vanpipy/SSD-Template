@@ -374,6 +374,52 @@ class TransactionAppendTests(TransactionTestCase):
         self.assertIn("已 Closed", str(withdraw_again.exception))
         self.assertEqual(self.records(), before)
 
+    def test_withdrawing_rejects_ordinary_inputs_without_writing(self):
+        self.append()
+        _, view = self.append("in", "withdraw", body="撤回。")
+        self.assertEqual(view.state, "Withdrawing")
+        before = {
+            path.name: path.read_bytes()
+            for path in (self.root / "transaction").glob("*.md")
+        }
+
+        for kind in ("request", "feedback"):
+            with self.subTest(kind=kind):
+                with self.assertRaises(tx.TransactionError) as rejected:
+                    self.append("in", kind, body="撤回期间到达的普通输入。")
+                self.assertIn("只允许追加 out/close", str(rejected.exception))
+                self.assertEqual(
+                    {
+                        path.name: path.read_bytes()
+                        for path in (self.root / "transaction").glob("*.md")
+                    },
+                    before,
+                )
+
+        # A hand-written record that bypasses append is still rejected on replay.
+        forged = self.root / "transaction" / f"{TX_ID}-03-in.md"
+        forged.write_text(
+            before[f"{TX_ID}-02-in.md"].decode("utf-8")
+            .replace("#02 in", "#03 in")
+            .replace("> **类型**: withdraw", "> **类型**: feedback"),
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = tx.validate_repository(self.root)
+        self.assertFalse(result.ok)
+        self.assertIn("只允许追加 out/close", "\n".join(result.problems))
+
+        # The valid closure still works from the original withdrawal history.
+        forged.unlink()
+        _, closed = self.append(
+            "out",
+            "close",
+            body="已确认撤回。",
+            reply_to=f"{TX_ID}-02-in",
+            outcome="withdrawn",
+        )
+        self.assertEqual((closed.state, closed.outcome), ("Closed", "withdrawn"))
+
     def test_append_retries_when_the_candidate_index_already_exists(self):
         self.append()
         self.append("out", "reply", body="答复。", reply_to=f"{TX_ID}-01-in")

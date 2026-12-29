@@ -1536,7 +1536,8 @@ def cmd_task_brief(root: Path, args) -> int:
         "- 输入: " + (", ".join(record.inputs) if record.inputs else "（无）"),
         "- 产出: " + (", ".join(record.outputs) if record.outputs else "（无）"),
         "- 依赖: " + (", ".join(record.depends_on) if record.depends_on else "（无）"),
-        "- 写集: " + (", ".join(record.write_set) if record.write_set else "（只读任务，不占用写集）"),
+        "- 写集（仅 SSD 侧声明）: "
+        + (", ".join(record.write_set) if record.write_set else "（未声明 SSD 写集）"),
     ]
     if active is not None:
         lines.append(
@@ -1546,7 +1547,8 @@ def cmd_task_brief(root: Path, args) -> int:
         "",
         "## 操作约束",
         "",
-        "- 只在“写集”范围内修改文件；未列写集时只读。",
+        "- 写集只声明 SSD 本仓的计划修改路径或通配，仅用于活动尝试间的保守冲突比较；不授予外部仓写权限，也不构成工具写保护。",
+        "- 外部代码仓的分支、修改范围、测试与证据要求以该仓 AGENTS.md、任务目的/完成条件和宿主工作区授权为准；未声明 SSD 写集不等于外部只读。",
         "- 领取: `task claim <task-ref> --actor agent:<id>`；",
         "  提交: `task submit <task-ref> --actor agent:<id> --evidence <证据引用>`。",
         "  验收: `task accept <task-ref> --actor agent:<id> --evidence <证据引用>`；",

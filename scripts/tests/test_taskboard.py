@@ -220,6 +220,16 @@ class TaskDefinitionTests(TaskTestCase):
         self.assertTrue(repo.ok, repo.problems)
         self.assertEqual(sorted(repo.views), [rel])
 
+    def test_done_task_keeps_output_owned_after_its_definition_freezes(self):
+        produced = "prd/generated.md"
+        producer = self.write_task("T-01", outputs=(produced,))
+        self.authorize(producer)
+        self.finish(producer)
+        self.write_task("T-02", outputs=(produced,))
+        repo = tb.load_repository(self.root)
+        self.assertFalse(repo.ok)
+        self.assertTrue(any("同一路径只能有一个" in problem for problem in repo.problems))
+
 
 class TaskEligibilityTests(TaskTestCase):
     def test_task_is_waiting_until_authorized_by_dispatch(self):
@@ -283,6 +293,73 @@ class TaskEligibilityTests(TaskTestCase):
         with self.assertRaises(tb.TaskError):
             self.event(consumer, "claim")
         self.finish(producer)
+        self.assertTrue(self.item(consumer)["dispatchable"])
+        self.event(consumer, "claim")
+
+    def test_dropped_task_releases_output_for_replacement_without_rewriting_history(self):
+        produced = "prd/generated.md"
+        original = self.write_task("T-01", outputs=(produced,))
+        self.authorize(original)
+        self.event(original, "claim")
+        self.event(original, "drop", reason="改用新的交付任务")
+        original_bytes = (self.root / original).read_bytes()
+        original_events = self.ledger_lines()
+
+        replacement = self.write_task("T-02", outputs=(produced,))
+        repo = tb.load_repository(self.root)
+        self.assertTrue(repo.ok, repo.problems)
+        self.assertEqual(repo.views[original].state, "Dropped")
+        self.assertEqual(self.ledger_lines(), original_events)
+        self.assertEqual((self.root / original).read_bytes(), original_bytes)
+
+        tx.append_transaction(
+            self.root,
+            TX_ID,
+            direction="out",
+            kind="dispatch",
+            body="由替代任务交付原产出。",
+            reply_to=f"{TX_ID}-01-in",
+            tasks=[replacement],
+            at=AT,
+        )
+        self.assertTrue(self.item(replacement)["dispatchable"])
+        self.finish(replacement)
+        self.assertEqual(
+            [line["event"] for line in self.ledger_lines()],
+            ["claim", "drop", "claim", "submit", "accept"],
+        )
+
+    def test_dropped_producer_does_not_satisfy_missing_input(self):
+        produced = "prd/generated.md"
+        producer = self.write_task("T-01", outputs=(produced,))
+        consumer = self.write_task("T-02", inputs=(produced,))
+        self.authorize(producer, consumer)
+        self.event(producer, "drop", reason="取消原产出")
+
+        repo = tb.load_repository(self.root)
+        self.assertFalse(repo.ok)
+        self.assertTrue(
+            any(consumer in p and "输入不存在且无任务声明产出" in p for p in repo.problems),
+            repo.problems,
+        )
+        self.assertTrue(any("输入未就绪" in reason for reason in self.item(consumer)["reasons"]))
+
+        replacement = self.write_task("T-03", outputs=(produced,))
+        repo = tb.load_repository(self.root)
+        self.assertTrue(repo.ok, repo.problems)
+        self.assertFalse(self.item(consumer)["dispatchable"])
+        self.assertTrue(any("输入未就绪" in reason for reason in self.item(consumer)["reasons"]))
+        tx.append_transaction(
+            self.root,
+            TX_ID,
+            direction="out",
+            kind="dispatch",
+            body="由新任务补齐缺失产出。",
+            reply_to=f"{TX_ID}-01-in",
+            tasks=[replacement],
+            at=AT,
+        )
+        self.finish(replacement)
         self.assertTrue(self.item(consumer)["dispatchable"])
         self.event(consumer, "claim")
 
@@ -487,6 +564,10 @@ class TaskCommandTests(TaskTestCase):
         self.assertEqual(brief["record"]["purpose"], "完成示例工作。")
         self.assertIn("## 操作约束", brief["brief"])
         self.assertIn("## 任务记录", brief["brief"])
+        self.assertIn("写集（仅 SSD 侧声明）: （未声明 SSD 写集）", brief["brief"])
+        self.assertIn("仅用于活动尝试间的保守冲突比较", brief["brief"])
+        self.assertIn("不授予外部仓写权限，也不构成工具写保护", brief["brief"])
+        self.assertIn("未声明 SSD 写集不等于外部只读", brief["brief"])
 
         code, out, err = self.call(commands.cmd_task_brief, task_ref="task/2026-12-20-demo/T-404.md", json=True)
         self.assertEqual(code, 1)

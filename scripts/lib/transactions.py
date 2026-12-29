@@ -345,21 +345,19 @@ def validate_history(
             problems.append(f"{where}: 第一条记录必须是 in；系统输出不能先于外部输入")
         if rec.direction == "out" and state == "Closed":
             problems.append(f"{where}: 已 Closed 后只能追加 in（重新打开）；不能再写 out")
-        if rec.direction == "out" and state == "Withdrawing":
-            if rec.kind != "close" or rec.outcome != "withdrawn":
-                problems.append(
-                    f"{where}: 已 Withdrawing，只允许追加 out/close（结果 withdrawn）"
-                )
+        if state == "Withdrawing" and not (
+            rec.direction == "out" and rec.kind == "close" and rec.outcome == "withdrawn"
+        ):
+            problems.append(
+                f"{where}: 已 Withdrawing，只允许追加 out/close（结果 withdrawn）"
+            )
         if position == 0 and rec.kind == "withdraw":
             problems.append(f"{where}: 第一条记录不能是 withdraw")
-        if rec.direction == "in" and rec.kind == "withdraw" and state in ("Closed", "Withdrawing"):
+        if rec.direction == "in" and rec.kind == "withdraw" and state == "Closed":
             problems.append(f"{where}: transaction 已 {state}，不能再 withdraw")
 
         if rec.kind == "close":
-            if state == "Withdrawing":
-                if rec.outcome != "withdrawn":
-                    problems.append(f"{where}: 撤回中的 transaction 只能以 withdrawn 结案")
-            elif rec.outcome == "withdrawn":
+            if state != "Withdrawing" and rec.outcome == "withdrawn":
                 problems.append(f"{where}: 只有先追加 in/withdraw 才能以 withdrawn 结案")
             related = list(dict.fromkeys([*all_tasks, *rec.tasks]))
             for task_ref in related:

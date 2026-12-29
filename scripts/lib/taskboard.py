@@ -502,15 +502,7 @@ def load_repository(root: Path) -> TaskRepository:
             continue
         tasks[rel] = record
 
-    output_owner: dict[str, str] = {}
     for rel, record in tasks.items():
-        for out in record.outputs:
-            if out in output_owner:
-                problems.append(
-                    f"{rel}: 产出 {out} 已被 {output_owner[out]} 声明；同一路径只能有一个产出任务"
-                )
-            else:
-                output_owner[out] = rel
         for dep in record.depends_on:
             other = tasks.get(dep)
             if other is None:
@@ -521,15 +513,6 @@ def load_repository(root: Path) -> TaskRepository:
                 problems.append(
                     f"{rel}: 依赖 {dep} 属于事务 {other.transaction_id}；同一任务的依赖必须在同一事务内"
                 )
-        for value in record.inputs:
-            if (root / value).exists():
-                continue
-            # 允许输入引用尚未产出的文件，只要同一事务内有任务声明产出它。
-            if not any(
-                value in other.outputs and other.transaction_id == record.transaction_id
-                for other in tasks.values()
-            ):
-                problems.append(f"{rel}: 输入不存在且无任务声明产出: {value}")
 
     # 依赖环检测
     visiting: set[str] = set()
@@ -565,6 +548,32 @@ def load_repository(root: Path) -> TaskRepository:
         view = replay_task(record, by_task.get(rel, []))
         views[rel] = view
         problems.extend(view.problems)
+
+    # 产出归属与输入来源取决于回放后的任务状态：Dropped 是终态放弃，
+    # 不再保留对未交付路径的占用，也不能充当缺失输入的生产者。
+    output_owner: dict[str, str] = {}
+    for rel, record in tasks.items():
+        if views[rel].state == "Dropped":
+            continue
+        for out in record.outputs:
+            if out in output_owner:
+                problems.append(
+                    f"{rel}: 产出 {out} 已被 {output_owner[out]} 声明；同一路径只能有一个产出任务"
+                )
+            else:
+                output_owner[out] = rel
+    for rel, record in tasks.items():
+        for value in record.inputs:
+            if (root / value).exists():
+                continue
+            # 允许输入引用尚未产出的文件，只要同一事务内有存续任务声明产出它。
+            if not any(
+                value in other.outputs
+                and other.transaction_id == record.transaction_id
+                and views[other.path].state != "Dropped"
+                for other in tasks.values()
+            ):
+                problems.append(f"{rel}: 输入不存在且无任务声明产出: {value}")
     return TaskRepository(True, tasks, views, tuple(events), problems, root)
 
 
@@ -614,6 +623,7 @@ def blocked_reasons(task_rel: str, repo: TaskRepository, authorized: set[str]) -
             for candidate in repo.views.values()
             if value in candidate.record.outputs
             and candidate.record.transaction_id == record.transaction_id
+            and candidate.state != "Dropped"
         ]
         if not any(candidate.state == "Done" for candidate in producers):
             reasons.append(f"输入未就绪: {value}")
